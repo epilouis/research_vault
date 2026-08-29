@@ -161,7 +161,7 @@ body{overflow-x:hidden}.app-container{display:flex;min-height:100vh}.right-panel
 @media(max-width:700px){.analytics-grid{grid-template-columns:1fr 1fr}.report-top{flex-direction:column}.actions{width:100%;display:grid;grid-template-columns:1fr 1fr}.actions form:last-child{grid-column:1/-1}.main-heading{font-size:1.65rem}}
 @media(max-width:480px){.analytics-grid{grid-template-columns:1fr}.actions{display:flex}.right-panel{padding-left:.85rem;padding-right:.85rem}}
 </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script>
 </head>
 <body>
 <button id="themeToggle" type="button" aria-label="Toggle theme">🌙</button>
@@ -288,7 +288,7 @@ body{overflow-x:hidden}.app-container{display:flex;min-height:100vh}.right-panel
    const msgEl=next.querySelector('.alert-success');const msg=msgEl?.textContent.replace(/^✅\s*/,'').trim();if(msgEl)msgEl.remove();const err=next.querySelector('.alert-error')?.textContent.replace(/^⚠️\s*/,'').trim();
    const y=window.scrollY;cur.replaceWith(next);window.scrollTo({top:y,behavior:'auto'});if(push)history.pushState({},'',url);if(msg||err)RVUX.toast(err||msg,err?'error':'success');
  }
- document.addEventListener('submit',async function(e){const form=e.target.closest('form[data-rv-moderation-form]');if(!form)return;e.preventDefault();const submitter=e.submitter;if(!submitter||form.dataset.rvSubmitting==='1')return;const confirmText=form.dataset.confirm;if(confirmText&&!confirm(confirmText))return;form.dataset.rvSubmitting='1';RVUX.setBusy(form,true,submitter);try{await load(window.location.href,{method:'POST',body:RVUX.formData(form,submitter)},false);}catch(err){console.error(err);RVUX.toast(err?.message||'Moderation action failed.','error');}finally{form.dataset.rvSubmitting='0';RVUX.setBusy(form,false,submitter);}});
+ document.addEventListener('submit',async function(e){const form=e.target.closest('form[data-rv-moderation-form]');if(!form)return;e.preventDefault();const submitter=e.submitter;if(!submitter||form.dataset.rvSubmitting==='1')return;const confirmText=form.dataset.confirm;if(confirmText&&!await RVUX.confirm({title:'Confirm moderation action',message:confirmText,confirmText:'Continue',tone:/remove|delete/i.test(confirmText)?'danger':'default'}))return;form.dataset.rvSubmitting='1';RVUX.setBusy(form,true,submitter);try{await load(window.location.href,{method:'POST',body:RVUX.formData(form,submitter)},false);}catch(err){console.error(err);RVUX.toast(err?.message||'Moderation action failed.','error');}finally{form.dataset.rvSubmitting='0';RVUX.setBusy(form,false,submitter);}});
  document.addEventListener('click',async function(e){const a=e.target.closest('a[data-rv-report-filter]');if(!a)return;e.preventDefault();try{await load(a.href,{},true);}catch(err){RVUX.toast('Could not load that report filter.','error');}});
  window.addEventListener('popstate',()=>load(window.location.href,{},false).catch(()=>{}));
 })();

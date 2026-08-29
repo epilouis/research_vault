@@ -22,26 +22,8 @@ if (!isset($currentPageFile)) {
     $currentPageFile = basename($_SERVER['PHP_SELF']);
 }
 
-// After session start and user authentication
+// Automatic feedback prompting is centralized in logout_feedback.php.
 $show_feedback_modal = false;
-if (isset($_SESSION['user_id'])) {
-    $uid = $_SESSION['user_id'];
-    // Check if user already reviewed
-    $reviewed = has_user_reviewed($uid);
-    if (!$reviewed) {
-        // Check if we have a "maybe later" session that is less than 30 days old
-        if (!isset($_SESSION['feedback_maybe_later']) || $_SESSION['feedback_maybe_later'] < time() - 30*24*3600) {
-            // Check interaction threshold: view count >=5 or download count >=1 or session time > 5 min
-            $viewCount = $_SESSION['research_views'] ?? 0;
-            $downloadCount = $_SESSION['research_downloads'] ?? 0;
-            $sessionStart = $_SESSION['login_time'] ?? time();
-            $sessionDuration = time() - $sessionStart;
-            if ($viewCount >= 5 || $downloadCount >= 1 || $sessionDuration > 300) {
-                $show_feedback_modal = true;
-            }
-        }
-    }
-}
 // Prevent any accidental output
 ob_start();
 ?>
@@ -59,8 +41,8 @@ ob_start();
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&amp;display=swap">
 <link rel="stylesheet" href="assets/css/header.css?v=7">
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1">
-<script src="assets/js/rv-ux.js?v=1" defer></script>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2">
+<script src="assets/js/rv-ux.js?v=2" defer></script>
 </head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">

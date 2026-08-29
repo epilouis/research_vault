@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/schema.php';
 /**
  * ResearchVault content protection helpers.
  *
@@ -11,34 +12,21 @@
 function rv_ensure_research_access_table(mysqli $conn): bool
 {
     static $ready = null;
-    if ($ready !== null) {
-        return $ready;
+    if ($ready !== null) return $ready;
+
+    $columns = ['id', 'access_code', 'token_hash', 'session_hash', 'user_id', 'research_id', 'viewed_at', 'last_seen_at', 'expires_at', 'request_count', 'user_agent_hash'];
+    $ready = rv_schema_table_exists($conn, 'research_access_logs');
+    if ($ready) {
+        foreach ($columns as $column) {
+            if (!rv_schema_column_exists($conn, 'research_access_logs', $column)) {
+                $ready = false;
+                break;
+            }
+        }
     }
-
-    $sql = "CREATE TABLE IF NOT EXISTS research_access_logs (
-        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        access_code VARCHAR(24) NOT NULL UNIQUE,
-        token_hash CHAR(64) NOT NULL,
-        session_hash CHAR(64) NOT NULL,
-        user_id INT NOT NULL,
-        research_id INT NOT NULL,
-        viewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        last_seen_at DATETIME NULL,
-        expires_at DATETIME NOT NULL,
-        request_count INT UNSIGNED NOT NULL DEFAULT 0,
-        user_agent_hash CHAR(64) NULL,
-        INDEX idx_ral_user_viewed (user_id, viewed_at),
-        INDEX idx_ral_research_viewed (research_id, viewed_at),
-        INDEX idx_ral_expires (expires_at)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
-
-    try {
-        $ready = (bool)$conn->query($sql);
-    } catch (Throwable $e) {
-        error_log('ResearchVault content protection table error: ' . $e->getMessage());
-        $ready = false;
+    if (!$ready) {
+        rv_schema_report_missing('research access logging', 'database/migrations/004_research_access_logs.sql');
     }
-
     return $ready;
 }
 

@@ -1,6 +1,8 @@
 <?php
-include 'includes/db.php';
-session_start();
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/db.php';
+require_once 'includes/schema.php';
 
 // Check if user is logged in and is admin
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
@@ -12,8 +14,26 @@ $admin_id = $_SESSION['user_id'];
 $message = "";
 $error = "";
 
+$socialSchemaReady = rv_schema_table_exists($conn, 'admin_social_links');
+if ($socialSchemaReady) {
+    foreach (['id', 'admin_id', 'platform', 'url', 'icon_class', 'display_text', 'display_order', 'is_active', 'created_at'] as $column) {
+        if (!rv_schema_column_exists($conn, 'admin_social_links', $column)) {
+            $socialSchemaReady = false;
+            break;
+        }
+    }
+}
+if (!$socialSchemaReady) {
+    rv_schema_report_missing('administrator social links', 'database/migrations/006_admin_social_links.sql');
+}
+
+
 // Handle form submission
-if ($_SERVER["REQUEST_METHOD"] === "POST") {
+if ($_SERVER["REQUEST_METHOD"] === "POST" && !$socialSchemaReady) {
+    rv_require_csrf();
+    $error = "Social-link storage is not initialized. Run database/migrations/006_admin_social_links.sql during deployment.";
+} elseif ($_SERVER["REQUEST_METHOD"] === "POST") {
+    rv_require_csrf();
     if (isset($_POST['add_social'])) {
         $platform = trim($_POST['platform'] ?? '');
         $url = trim($_POST['url'] ?? '');
@@ -24,26 +44,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         if (empty($platform) || empty($url) || empty($display_text)) {
             $error = "⚠️ Platform, URL, and Display Text are required.";
         } else {
-            // Check if table exists, create if not
-            $table_check = $conn->query("SHOW TABLES LIKE 'admin_social_links'");
-            if ($table_check->num_rows === 0) {
-                // Create table
-                $create_table = "
-                CREATE TABLE admin_social_links (
-                    id INT PRIMARY KEY AUTO_INCREMENT,
-                    admin_id INT NOT NULL,
-                    platform VARCHAR(50) NOT NULL,
-                    url VARCHAR(255) NOT NULL,
-                    icon_class VARCHAR(100) DEFAULT 'fas fa-link',
-                    display_text VARCHAR(100) NOT NULL,
-                    display_order INT DEFAULT 0,
-                    is_active BOOLEAN DEFAULT TRUE,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    INDEX idx_admin_id (admin_id)
-                )";
-                $conn->query($create_table);
-            }
-            
             // Insert new social link
             $sql = "INSERT INTO admin_social_links (admin_id, platform, url, icon_class, display_text, display_order) 
                     VALUES (?, ?, ?, ?, ?, ?)";
@@ -131,9 +131,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
 // Get existing social links
 $social_links = [];
-$table_check = $conn->query("SHOW TABLES LIKE 'admin_social_links'");
-
-if ($table_check && $table_check->num_rows > 0) {
+if ($socialSchemaReady) {
     $sql = "SELECT id, platform, url, icon_class, display_text, display_order, is_active FROM admin_social_links WHERE admin_id = ? ORDER BY display_order, platform";
     $stmt = $conn->prepare($sql);
     $stmt->bind_param("i", $admin_id);
@@ -145,7 +143,6 @@ if ($table_check && $table_check->num_rows > 0) {
     }
     $stmt->close();
 }
-$table_check->close();
 ?>
 
 <!DOCTYPE html>
@@ -194,7 +191,7 @@ html,body{margin:0;min-height:100%;font-family:'Inter',sans-serif;background:var
 @media(max-width:900px){.right-panel{margin-left:0;padding-top:4.5rem}}
 @media(max-width:650px){.analytics-grid{grid-template-columns:1fr}.template-grid{grid-template-columns:1fr}.main-heading{font-size:1.65rem}.right-panel{padding-left:.85rem;padding-right:.85rem}.card-header,.footer-note{flex-direction:column;align-items:flex-start}}
 </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 <button id="themeToggle" type="button" aria-label="Toggle theme">🌙</button>
 <div class="app-container">
@@ -226,6 +223,7 @@ html,body{margin:0;min-height:100%;font-family:'Inter',sans-serif;background:var
         <div class="glass-card section-card">
             <div class="card-header"><div><h2 class="card-title">➕ Add New Social Link</h2><p class="card-sub">Create a contact method that can appear on the public contact page.</p></div></div>
             <form method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
                 <div class="form-group"><label class="form-label">Platform Name</label><input type="text" name="platform" class="form-input" placeholder="e.g., Facebook, Instagram" required></div>
                 <div class="form-group"><label class="form-label">URL</label><input type="url" name="url" class="form-input" placeholder="https://..." required></div>
                 <div class="form-group"><label class="form-label">Display Text</label><input type="text" name="display_text" class="form-input" placeholder="e.g., Follow on Facebook" required></div>
@@ -247,6 +245,7 @@ html,body{margin:0;min-height:100%;font-family:'Inter',sans-serif;background:var
                 ['platform'=>'WhatsApp','url'=>'https://wa.me/','icon_class'=>'fab fa-whatsapp','display_text'=>'Message on WhatsApp']
             ]; foreach($templates as $template): ?>
                 <form method="POST">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="platform" value="<?= htmlspecialchars($template['platform']) ?>">
                     <input type="hidden" name="url" value="<?= htmlspecialchars($template['url']) ?>">
                     <input type="hidden" name="icon_class" value="<?= htmlspecialchars($template['icon_class']) ?>">
@@ -271,8 +270,8 @@ html,body{margin:0;min-height:100%;font-family:'Inter',sans-serif;background:var
                     <td><div class="social-icon"><i class="<?= htmlspecialchars($link['icon_class']) ?>"></i></div></td>
                     <td><a href="<?= htmlspecialchars($link['url']) ?>" target="_blank" rel="noopener noreferrer" class="url-link" title="<?= htmlspecialchars($link['url']) ?>"><?= htmlspecialchars($link['url']) ?></a></td>
                     <td><?= htmlspecialchars($link['display_text']) ?></td><td><?= (int)$link['display_order'] ?></td>
-                    <td><form method="POST"><input type="hidden" name="social_id" value="<?= (int)$link['id'] ?>"><button type="submit" name="toggle_social" class="status-badge <?= $link['is_active']?'status-active':'status-inactive' ?>"><i class="fas fa-<?= $link['is_active']?'check':'pause' ?>-circle"></i><?= $link['is_active']?'Active':'Inactive' ?></button></form></td>
-                    <td><form method="POST" onsubmit="return confirm('Delete this social link?')"><input type="hidden" name="social_id" value="<?= (int)$link['id'] ?>"><button type="submit" name="delete_social" class="btn btn-danger" aria-label="Delete social link"><i class="fas fa-trash"></i></button></form></td>
+                    <td><form method="POST"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8') ?>"><input type="hidden" name="social_id" value="<?= (int)$link['id'] ?>"><button type="submit" name="toggle_social" class="status-badge <?= $link['is_active']?'status-active':'status-inactive' ?>"><i class="fas fa-<?= $link['is_active']?'check':'pause' ?>-circle"></i><?= $link['is_active']?'Active':'Inactive' ?></button></form></td>
+                    <td><form method="POST" data-rv-confirm="Delete this social link?" data-rv-confirm-title="Delete social link?" data-rv-confirm-ok="Delete link" data-rv-confirm-tone="danger"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8') ?>"><input type="hidden" name="social_id" value="<?= (int)$link['id'] ?>"><button type="submit" name="delete_social" class="btn btn-danger" aria-label="Delete social link"><i class="fas fa-trash"></i></button></form></td>
                 </tr>
             <?php endforeach; ?>
             </tbody></table>

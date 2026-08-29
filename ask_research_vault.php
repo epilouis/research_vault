@@ -32,12 +32,7 @@ function rv_render_ai_answer(string $text): string
     return nl2br($safe, false);
 }
 
-$rvHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
-$rvHost = preg_replace('/:\d+$/', '', $rvHost);
-$rvIsDev = in_array($rvHost, ['localhost', '127.0.0.1', '::1'], true)
-    || preg_match('/^10\./', $rvHost)
-    || preg_match('/^192\.168\./', $rvHost)
-    || preg_match('/^172\.(1[6-9]|2[0-9]|3[0-1])\./', $rvHost);
+$rvIsDev = rv_is_local_development_host();
 $rvAiHourlyLimit = $rvIsDev ? 100 : 15;
 $rvAiDailyLimit = $rvIsDev ? null : 50;
 
@@ -119,8 +114,8 @@ $currentPageFile = 'ask_research_vault.php';
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ResearchVault — Ask Research Vault</title>
 <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1">
-<script src="assets/js/rv-ux.js?v=1" defer></script>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2">
+<script src="assets/js/rv-ux.js?v=2" defer></script>
 <style>
 :root{--bg:#f8fafc;--card:#fff;--text:#111827;--muted:#64748b}[data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#cbd5e1}*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text)}.app-container{display:flex;min-height:100vh}.left-panel{width:18rem;position:fixed;inset:0 auto 0 0;background:#7c3aed;padding:1.5rem 1rem;color:white;z-index:20;overflow:auto}.right-panel{margin-left:18rem;width:calc(100% - 18rem);padding:2rem}.load-btn{display:block;padding:.72rem .9rem;border-radius:.75rem;color:white!important;text-decoration:none}.load-btn:hover,.load-btn.active{background:rgba(255,255,255,.18)}.sidebar-close,.sidebar-overlay{display:none}.card{background:var(--card);border:1px solid rgba(148,163,184,.25);border-radius:1rem;box-shadow:0 10px 30px rgba(15,23,42,.06)}.muted{color:var(--muted)}.answer{white-space:pre-wrap;line-height:1.75}.rv-chat-user{margin-top:1.25rem;display:flex;justify-content:flex-end}.rv-chat-user-bubble{max-width:min(760px,88%);padding:.9rem 1rem;border-radius:1rem 1rem .3rem 1rem;background:linear-gradient(135deg,#7c3aed,#8b5cf6);color:#fff;box-shadow:0 8px 22px rgba(124,58,237,.18)}.rv-chat-user-bubble strong{display:block;font-size:.72rem;opacity:.8;margin-bottom:.25rem}.rv-chat-user-bubble p{margin:0;line-height:1.5;color:#fff!important}/* Dark-mode polish for Ask Research Vault */
 [data-theme="dark"] .right-panel{color:var(--text)}

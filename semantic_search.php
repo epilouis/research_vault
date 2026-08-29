@@ -75,7 +75,7 @@ $currentPageFile = 'semantic_search.php';
 [data-theme="dark"] .text-amber-800{color:#fde68a!important}
 @media(max-width:900px){.left-panel{transform:translateX(-100%)}.right-panel{margin-left:0;width:100%;padding:1rem}.sidebar-close{display:block}}
 </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 <div class="app-container">
 <?php include 'includes/sidebar.php'; ?>

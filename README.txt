@@ -1,29 +1,17 @@
-Research Vault — Comment Delete + Shared Sidebar Fix
+ResearchVault — Production Release
 
-Upload these files to the matching paths in your Research Vault web root:
+This is the production deployment build.
 
-- research.php
-- ajax_react_comment.php
-- includes/sidebar.php
+Start here:
+1. Read PRODUCTION_DEPLOYMENT.md.
+2. Import your latest working local database into the hosting provider.
+3. Run database/PRODUCTION_SCHEMA_CHECK.sql in phpMyAdmin.
+4. Copy includes/private_config.example.php to includes/private_config.php and fill in LIVE credentials.
+5. Keep app.environment set to production.
+6. Enable HTTPS and run the smoke-test checklist before announcing the site.
 
-What this fixes:
-
-- Comment deletion now submits and validates the active Phase 1 CSRF token.
-- Rating, comment, and reply POST forms on research.php use the same token.
-- Comment reactions now submit a CSRF token and the AJAX endpoint validates it.
-- research.php now loads the complete shared purple sidebar from includes/sidebar.php.
-- The stale, incomplete hardcoded research-page sidebar was removed.
-- Duplicate delete confirmation prompts were reduced to one.
-
-No database migration is required.
-
-After upload:
-
-1. Sign in and open a research details page.
-2. Confirm the complete Workspace / Administration sidebar appears.
-3. Delete one of your own comments.
-4. As an admin, confirm you can delete another user's comment.
-5. Confirm a student cannot see a delete button on another user's comment.
-6. Confirm comment likes/dislikes still update.
-
-Keep your live includes/private_config.php and uploads folders unchanged.
+Important:
+- The real private_config.php is intentionally NOT included.
+- Development/debug/migration web utilities and node_modules are intentionally NOT included.
+- Normal PHP requests do not CREATE or ALTER database tables.
+- The full package includes the current uploads folder; back up any existing server uploads before replacing it.

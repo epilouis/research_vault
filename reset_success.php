@@ -1,86 +1,30 @@
 <?php
-// reset_success.php
-session_start();
+require_once 'includes/security.php';
+rv_start_session();
+if (empty($_SESSION['password_reset_success'])) {
+    header('Location: login.php');
+    exit;
+}
+unset($_SESSION['password_reset_success']);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Password Reset Success - ResearchVault</title>
-    <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        body {
-            background: linear-gradient(135deg, #0F0F1F 0%, #1a1a2e 50%, #16213e 100%);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-        }
-        
-        .success-card {
-            background: rgba(255, 255, 255, 0.08);
-            backdrop-filter: blur(20px);
-            border-radius: 20px;
-            padding: 50px 40px;
-            max-width: 500px;
-            width: 100%;
-            text-align: center;
-            border: 1px solid rgba(34, 197, 94, 0.3);
-        }
-        
-        .success-icon {
-            font-size: 80px;
-            color: #10B981;
-            margin-bottom: 30px;
-        }
-        
-        h1 {
-            color: white;
-            font-size: 28px;
-            margin-bottom: 15px;
-        }
-        
-        p {
-            color: rgba(255, 255, 255, 0.8);
-            margin-bottom: 30px;
-            line-height: 1.6;
-        }
-        
-        .btn {
-            display: inline-block;
-            padding: 15px 30px;
-            background: linear-gradient(135deg, #10B981, #059669);
-            color: white;
-            text-decoration: none;
-            border-radius: 12px;
-            font-weight: 600;
-            transition: all 0.3s ease;
-        }
-        
-        .btn:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 10px 20px rgba(16, 185, 129, 0.3);
-        }
-    </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+    <title>Password Reset Complete - ResearchVault</title>
+    <link rel="stylesheet" href="assets/css/password-reset-success.css?v=2">
+</head>
 <body>
-    <div class="success-card">
-        <div class="success-icon">
-            <i class="fas fa-check-circle"></i>
-        </div>
-        
-        <h1>Password Reset Successful!</h1>
-        
-        <p>
-            Your password has been reset successfully. You can now log in with your new password.
-        </p>
-        
-        <a href="login.php" class="btn">
-            <i class="fas fa-sign-in-alt"></i> Go to Login
-        </a>
-    </div>
+    <main class="success-card">
+        <div class="success-ring" aria-hidden="true"><span class="success-check"></span></div>
+        <p class="success-eyebrow">Recovery complete</p>
+        <h1>Password secured.</h1>
+        <p>Your new password is active. Your old password can no longer be used to sign in.</p>
+        <div class="countdown">Returning to login in <strong id="redirectCountdown">4</strong>s</div>
+        <a href="login.php" class="login-button"><span>Go to login</span><i class="fas fa-arrow-right"></i></a>
+    </main>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+    <script src="assets/js/password-reset-success.js?v=2" defer></script>
 </body>
 </html>

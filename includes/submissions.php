@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/schema.php';
 /**
  * Student Research Submission & Review workflow helpers.
  *
@@ -11,63 +12,26 @@ function rv_ensure_submission_schema(mysqli $conn): bool
     static $ready = null;
     if ($ready !== null) return $ready;
 
-    $queries = [
-        "CREATE TABLE IF NOT EXISTS research_submissions (
-            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            student_id INT NOT NULL,
-            title VARCHAR(255) NOT NULL DEFAULT '',
-            authors TEXT NULL,
-            strand VARCHAR(80) NULL,
-            year INT NULL,
-            abstract TEXT NULL,
-            pdf_path VARCHAR(500) NULL,
-            file_hash CHAR(64) NULL,
-            status ENUM('draft','pending','revision_required','approved','rejected') NOT NULL DEFAULT 'draft',
-            review_notes TEXT NULL,
-            reviewer_id INT NULL,
-            submitted_at DATETIME NULL,
-            reviewed_at DATETIME NULL,
-            published_research_id INT NULL,
-            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            INDEX idx_rs_student_status (student_id, status),
-            INDEX idx_rs_status_submitted (status, submitted_at),
-            INDEX idx_rs_file_hash (file_hash),
-            INDEX idx_rs_published (published_research_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-
-        "CREATE TABLE IF NOT EXISTS research_submission_versions (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            submission_id INT NOT NULL,
-            version_number INT UNSIGNED NOT NULL,
-            pdf_path VARCHAR(500) NOT NULL,
-            file_hash CHAR(64) NOT NULL,
-            uploaded_by INT NOT NULL,
-            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE KEY uq_rsv_submission_version (submission_id, version_number),
-            INDEX idx_rsv_submission_created (submission_id, created_at)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-
-        "CREATE TABLE IF NOT EXISTS research_submission_events (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            submission_id INT NOT NULL,
-            actor_id INT NOT NULL,
-            event_type VARCHAR(40) NOT NULL,
-            note TEXT NULL,
-            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            INDEX idx_rse_submission_created (submission_id, created_at),
-            INDEX idx_rse_actor_created (actor_id, created_at)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+    $required = [
+        'research_submissions' => ['id', 'student_id', 'title', 'authors', 'strand', 'year', 'abstract', 'pdf_path', 'file_hash', 'status', 'review_notes', 'reviewer_id', 'submitted_at', 'reviewed_at', 'published_research_id', 'created_at', 'updated_at'],
+        'research_submission_versions' => ['id', 'submission_id', 'version_number', 'pdf_path', 'file_hash', 'uploaded_by', 'created_at'],
+        'research_submission_events' => ['id', 'submission_id', 'actor_id', 'event_type', 'note', 'created_at'],
     ];
 
-    try {
-        foreach ($queries as $sql) $conn->query($sql);
-        $ready = true;
-    } catch (Throwable $e) {
-        error_log('ResearchVault submission schema error: ' . $e->getMessage());
-        $ready = false;
+    $ready = rv_schema_tables_exist($conn, array_keys($required));
+    if ($ready) {
+        foreach ($required as $table => $columns) {
+            foreach ($columns as $column) {
+                if (!rv_schema_column_exists($conn, $table, $column)) {
+                    $ready = false;
+                    break 2;
+                }
+            }
+        }
     }
-
+    if (!$ready) {
+        rv_schema_report_missing('student submissions', 'database/migrations/005_student_submissions.sql');
+    }
     return $ready;
 }
 

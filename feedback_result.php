@@ -1,5 +1,6 @@
 <?php
-session_start();
+require_once 'includes/security.php';
+rv_start_session();
 
 if (!isset($_SESSION['feedback_result'])) {
     header('Location: dashboard.php');

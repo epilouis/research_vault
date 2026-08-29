@@ -6,6 +6,8 @@ rv_start_session();
 
 $pendingUserId = (int)($_SESSION['pending_verification_user_id'] ?? 0);
 $pendingEmail = (string)($_SESSION['pending_verification_email'] ?? '');
+$isLocalDevelopment = rv_is_local_development_host();
+$initialResendCooldown = $isLocalDevelopment ? 0 : 45;
 if ($pendingUserId <= 0 || $pendingEmail === '') {
     header('Location: signup.php');
     exit;
@@ -18,7 +20,7 @@ if ($pendingUserId <= 0 || $pendingEmail === '') {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
     <title>Verify Email | Research Vault</title>
-    <link rel="stylesheet" href="assets/css/email-verification.css?v=1">
+    <link rel="stylesheet" href="assets/css/email-verification.css?v=2">
 </head>
 <body>
 <main class="verification-shell">
@@ -47,7 +49,7 @@ if ($pendingUserId <= 0 || $pendingEmail === '') {
 
             <div class="resend-area">
                 <span>Didn't receive the code?</span>
-                <button type="button" class="resend-button" id="resendButton" disabled>Resend in <span id="resendCountdown">00:45</span></button>
+                <button type="button" class="resend-button" id="resendButton" <?= $initialResendCooldown > 0 ? 'disabled' : '' ?>><?= $initialResendCooldown > 0 ? 'Resend in <span id="resendCountdown">00:45</span>' : 'Resend code' ?></button>
             </div>
             <a class="back-link" href="login.php">Back to login</a>
         </div>
@@ -59,7 +61,7 @@ if ($pendingUserId <= 0 || $pendingEmail === '') {
         </div>
     </section>
 </main>
-<script>window.RVVerification={verifyUrl:'api/verification/verify.php',resendUrl:'api/verification/resend.php'};</script>
-<script src="assets/js/email-verification.js?v=1" defer></script>
+<script>window.RVVerification={verifyUrl:'api/verification/verify.php',resendUrl:'api/verification/resend.php',initialCooldown:<?= (int)$initialResendCooldown ?>,localDebug:<?= $isLocalDevelopment ? 'true' : 'false' ?>};</script>
+<script src="assets/js/email-verification.js?v=4" defer></script>
 </body>
 </html>

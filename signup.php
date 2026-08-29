@@ -1,33 +1,12 @@
 <?php
 require_once 'includes/db.php';
 require_once 'includes/security.php';
-rv_start_session();
 require_once 'includes/email_verification.php';
+require_once 'includes/registration.php';
+rv_start_session();
 
-// Include PHPMailer
-use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\SMTP;
-use PHPMailer\PHPMailer\Exception;
-
-// Check if using Composer autoload or manual inclusion
-if (file_exists('vendor/autoload.php')) {
-    require 'vendor/autoload.php';
-} else {
-    // Manual inclusion if not using Composer
-    require_once 'includes/PHPMailer/src/Exception.php';
-    require_once 'includes/PHPMailer/src/PHPMailer.php';
-    require_once 'includes/PHPMailer/src/SMTP.php';
-}
-
-// Initialize rate limiting
-if (!isset($_SESSION['registration_attempts'])) {
-    $_SESSION['registration_attempts'] = 0;
-    $_SESSION['first_attempt_time'] = time();
-}
-
-$error = "";
-$success = "";
-$otp_sent = false;
+$error = '';
+$success = '';
 
 // NEW: Helper function for Luhn algorithm check (for detecting fake numbers)
 function isValidLRNLuhn($lrn) {
@@ -188,541 +167,266 @@ function isInvalidLRNPattern($lrn) {
     return false;
 }
 
-// Function to generate OTP
-function generateOTP() {
-    return str_pad(random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
-}
-
-// Function to send OTP email using PHPMailer
-function sendOTPEmail($email, $otp) {
-    $mail = new PHPMailer(true);
-    
-    try {
-        // Server settings
-        $mail->isSMTP();
-        $mail->Host       = rv_cfg('smtp', 'host', 'RV_SMTP_HOST', 'smtp.gmail.com');
-        $mail->SMTPAuth   = true;
-        $mail->Username   = rv_cfg('smtp', 'username', 'RV_SMTP_USER');
-        $mail->Password   = rv_cfg('smtp', 'password', 'RV_SMTP_PASS');
-        $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-        $mail->Port       = (int)rv_cfg('smtp', 'port', 'RV_SMTP_PORT', 587);
-        
-        // Alternatively, use mail() as fallback
-        // $mail->isMail();
-        
-        // Recipients
-        $mail->setFrom(
-            rv_cfg('smtp', 'from_email', 'RV_SMTP_FROM', $mail->Username),
-            rv_cfg('smtp', 'from_name', 'RV_SMTP_FROM_NAME', 'ResearchVault')
-        );
-        $mail->addAddress($email);
-        $mail->addReplyTo('support@researchvault.com', 'ResearchVault Support');
-        
-        // Content
-        $mail->isHTML(true);
-        $mail->Subject = 'ResearchVault - Email Verification Code';
-        
-        // HTML email content
-        $htmlContent = '
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <title>ResearchVault - Email Verification</title>
-            <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap">
-<style>
-                body { font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px; }
-                .container { max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-                .header { background: linear-gradient(135deg, #8B5CF6, #FBBF24); color: white; padding: 20px; text-align: center; border-radius: 10px 10px 0 0; }
-                .otp-code { font-size: 32px; font-weight: bold; color: #8B5CF6; text-align: center; margin: 30px 0; letter-spacing: 10px; background: #f8f9fa; padding: 15px; border-radius: 8px; border: 2px dashed #8B5CF6; }
-                .info-box { background: #e9f7fe; border-left: 4px solid #2196F3; padding: 15px; margin: 20px 0; border-radius: 4px; }
-                .footer { margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee; color: #666; font-size: 12px; text-align: center; }
-            </style>
-        </head>
-        <body>
-            <div class="container">
-                <div class="header">
-                    <h1 style="margin: 0; font-size: 24px;">ResearchVault</h1>
-                    <h2 style="margin: 5px 0 0 0; font-size: 18px; font-weight: normal;">Email Verification</h2>
-                </div>
-                
-                <p style="font-size: 16px; color: #333;">Hello,</p>
-                <p style="font-size: 16px; color: #333;">Thank you for registering with ResearchVault. Use the following OTP to verify your email address:</p>
-                
-                <div class="otp-code">' . $otp . '</div>
-                
-                <div class="info-box">
-                    <p style="margin: 0; color: #0c5460;">
-                        <strong>⚠️ Important:</strong> This OTP is valid for <strong>10 minutes</strong>.
-                        Do not share this code with anyone.
-                    </p>
-                </div>
-                
-                <p style="font-size: 16px; color: #333;">
-                    Enter this code on the verification page to complete your registration.
-                </p>
-                
-                <p style="font-size: 14px; color: #666;">
-                    If you did not request this verification, please ignore this email.
-                </p>
-                
-                <div class="footer">
-                    <p style="margin: 0;">Luis Y. Ferrer Jr. Senior High School - ResearchVault System</p>
-                    <p style="margin: 5px 0 0 0;">This is an automated message, please do not reply.</p>
-                </div>
-            </div>
-        </body>
-        </html>';
-        
-        $mail->Body = $htmlContent;
-        
-        // Plain text alternative
-        $mail->AltBody = "ResearchVault - Email Verification\n\n" .
-                         "Your verification code is: $otp\n\n" .
-                         "This code is valid for 10 minutes.\n\n" .
-                         "If you did not request this, please ignore this email.\n\n" .
-                         "Luis Y. Ferrer Jr. Senior High School - ResearchVault System";
-        
-        // Send email
-        return $mail->send();
-        
-    } catch (Exception $e) {
-        // Log error and try fallback
-        error_log("PHPMailer Error: " . $mail->ErrorInfo);
-        return sendOTPFallback($email, $otp);
+/**
+ * Validate a submitted value against the current users column length when the
+ * column is character-based. This turns truncation/schema mismatches into a
+ * clear server-side diagnostic instead of a masked INSERT failure.
+ */
+function rv_signup_assert_value_fits(array $schema, string $column, string $value): void
+{
+    if (!isset($schema[$column])) return;
+    $type = strtolower((string)($schema[$column]['Type'] ?? ''));
+    if (preg_match('/^(?:var)?char\((\d+)\)/i', $type, $match) && strlen($value) > (int)$match[1]) {
+        throw new RuntimeException("users.{$column} is too short for the submitted value; declared type is {$type}.");
     }
 }
 
-// Fallback function using PHP's mail()
-function sendOTPFallback($email, $otp) {
-    $subject = "ResearchVault - Email Verification Code";
-    
-    $message = "
-    ResearchVault - Email Verification
-    ==================================
-    
-    Your verification code is: $otp
-    
-    This code is valid for 10 minutes.
-    
-    Enter this code on the verification page to complete your registration.
-    
-    If you did not request this verification, please ignore this email.
-    
-    ----------------------------------
-    Luis Y. Ferrer Jr. Senior High School
-    ResearchVault System
-    This is an automated message, please do not reply.
-    ";
-    
-    $headers = "From: ResearchVault <noreply@researchvault.com>\r\n";
-    $headers .= "Reply-To: no-reply@researchvault.com\r\n";
-    $headers .= "X-Mailer: PHP/" . phpversion();
-    
-    return mail($email, $subject, $message, $headers);
-}
-
-if ($_SERVER["REQUEST_METHOD"] === "POST" && !rv_verify_csrf($_POST['csrf_token'] ?? null)) {
-    $error = "⚠️ Your session token expired. Refresh and try again.";
-} elseif ($_SERVER["REQUEST_METHOD"] === "POST") {
-    // Server-side rate limiting survives cookie/session resets.
-    $signupIpLimit = rv_rate_limit_consume($conn, 'signup_ip', rv_client_ip(), 12, 3600);
-    if (!$signupIpLimit['allowed']) {
-        $error = "⚠️ Too many registration attempts. Please try again later.";
-    }
-
-    // Existing session limiter remains as a second layer.
-    // Check rate limiting (5 attempts per hour)
-    $current_time = time();
-    $time_since_first_attempt = $current_time - $_SESSION['first_attempt_time'];
-    
-    if ($time_since_first_attempt > 3600) {
-        // Reset after 1 hour
-        $_SESSION['registration_attempts'] = 0;
-        $_SESSION['first_attempt_time'] = $current_time;
-    }
-    
-    if ($_SESSION['registration_attempts'] >= 5) {
-        $error = "⚠️ Too many registration attempts. Please try again in 1 hour.";
-        // Log this for admin review
-        $log_message = date('Y-m-d H:i:s') . " - Rate limit exceeded from IP: " . $_SERVER['REMOTE_ADDR'] . 
-                       " User Agent: " . $_SERVER['HTTP_USER_AGENT'] . "\n";
-        @file_put_contents('logs/rate_limit.log', $log_message, FILE_APPEND);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!rv_verify_csrf($_POST['csrf_token'] ?? null)) {
+        $error = '⚠️ Your session token expired. Refresh and try again.';
+    } elseif (isset($_POST['verify_otp']) || isset($_POST['resend_otp'])) {
+        // Stale/legacy forms must never create a second account.
+        unset($_SESSION['signup_data']);
+        $error = '⚠️ This registration verification flow has been retired. Start registration again and use the email-verification page.';
     } else {
-        $_SESSION['registration_attempts']++;
-    }
-    
-    // Check if this is OTP verification step
-    if (isset($_POST['verify_otp'])) {
-        $email = trim($_POST['email'] ?? '');
-        $otp_code = trim($_POST['otp_code'] ?? '');
-        
-        if (empty($email) || empty($otp_code)) {
-            $error = "⚠️ Please enter the OTP code.";
-        } else {
-            $signupOtpLimit = rv_rate_limit_consume($conn, 'signup_otp', $email . '|' . rv_client_ip(), 5, 900);
-            if (!$signupOtpLimit['allowed']) {
-                $error = "⚠️ Too many verification attempts. Please try again later.";
-            } else {
-            // Verify OTP from database
-            $otp_sql = "SELECT * FROM otp_verifications 
-                       WHERE email = ? AND otp_code = ? AND is_verified = FALSE 
-                       AND expires_at > NOW()";
-            $otp_stmt = $conn->prepare($otp_sql);
-            $otp_stmt->bind_param("ss", $email, $otp_code);
-            $otp_stmt->execute();
-            $otp_result = $otp_stmt->get_result();
-            
-            if ($otp_result->num_rows === 1) {
-                $otp_data = $otp_result->fetch_assoc();
-                
-                // Mark OTP as verified
-                $update_otp_sql = "UPDATE otp_verifications SET is_verified = TRUE WHERE id = ?";
-                $update_stmt = $conn->prepare($update_otp_sql);
-                $update_stmt->bind_param("i", $otp_data['id']);
-                $update_stmt->execute();
-                $update_stmt->close();
-                
-                // Now create the account using stored session data
-                if (isset($_SESSION['signup_data'])) {
-                    $signup_data = $_SESSION['signup_data'];
-                    
-                    // Verify registration code
-                    $code_sql = "SELECT * FROM registration_codes 
-                                WHERE code = ? AND is_active = TRUE 
-                                AND (expires_at IS NULL OR expires_at > NOW())
-                                AND used_count < max_uses";
-                    $code_stmt = $conn->prepare($code_sql);
-                    $code_stmt->bind_param("s", $signup_data['registration_code']);
-                    $code_stmt->execute();
-                    $code_result = $code_stmt->get_result();
-                    
-                    if ($code_result->num_rows === 0) {
-                        $error = "⚠️ Invalid or expired registration code. Please contact your administrator.";
-                        $code_stmt->close();
-                        unset($_SESSION['signup_data']);
-                    } else {
-                        $valid_code = $code_result->fetch_assoc();
-                        $code_id = $valid_code['id'];
-                        $code_stmt->close();
-                        
-                        // Check if Email or LRN already exists
-                        $check_registered_sql = "SELECT id FROM users WHERE lrn = ? OR email = ?";
-                        $check_registered_stmt = $conn->prepare($check_registered_sql);
-                        $check_registered_stmt->bind_param("ss", $signup_data['lrn'], $signup_data['email']);
-                        $check_registered_stmt->execute();
-                        $registered_result = $check_registered_stmt->get_result();
-
-                        if ($registered_result->num_rows > 0) {
-                            $error = "⚠️ This LRN or email is already registered. Please login instead.";
-                            $check_registered_stmt->close();
-                            unset($_SESSION['signup_data']);
-                        } else {
-                            $hashed_password = $signup_data['password_hash'];
-                            
-                            // Determine role value based on database structure
-                            $check_role_sql = "SHOW COLUMNS FROM users WHERE Field = 'role'";
-                            $role_result = $conn->query($check_role_sql);
-                            
-                            if ($role_result && $role_result->num_rows > 0) {
-                                $role_column = $role_result->fetch_assoc();
-                                $role_type = $role_column['Type'] ?? '';
-                                
-                                // Set appropriate role value
-                                if (stripos($role_type, 'enum') !== false || stripos($role_type, 'varchar(1)') !== false) {
-                                    $role_value = 's';
-                                } elseif (stripos($role_type, 'varchar(3)') !== false) {
-                                    $role_value = 'stu';
-                                } else {
-                                    $role_value = 'student';
-                                }
-                            } else {
-                                // Default to 'student' if we can't determine the column type
-                                $role_value = 'student';
-                            }
-                            
-                            // Start transaction
-                            $conn->begin_transaction();
-                            
-                            try {
-                                // Insert user into database with separate name fields
-                                $insert_sql = "INSERT INTO users (first_name, middle_name, last_name, email, lrn, password_hash, role, profile_pic, verified, terms_agreed_at) 
-                                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-                                $insert_stmt = $conn->prepare($insert_sql);
-                                
-                                if ($insert_stmt) {
-                                    // Create a variable for verified status
-                                     $verified_status = 0;
-                                    $terms_agreed_at = date('Y-m-d H:i:s');
-                                    
-                                    $insert_stmt->bind_param("ssssssssis", 
-                                        $signup_data['first_name'], 
-                                        $signup_data['middle_name'], 
-                                        $signup_data['last_name'], 
-                                        $signup_data['email'], 
-                                        $signup_data['lrn'], 
-                                        $hashed_password,
-                                        $role_value, 
-                                        $signup_data['profile_pic'], 
-                                        $verified_status,
-                                        $terms_agreed_at
-                                    );
-                                    
-                                    if ($insert_stmt->execute()) {
-                                        $user_id = $insert_stmt->insert_id;
-                                        
-                                        // Update code usage count
-                                        $update_code_sql = "UPDATE registration_codes 
-                                                           SET used_count = used_count + 1 
-                                                           WHERE id = ?";
-                                        $update_stmt = $conn->prepare($update_code_sql);
-                                        $update_stmt->bind_param("i", $code_id);
-                                        $update_stmt->execute();
-                                        $update_stmt->close();
-                                        
-                                        // Commit transaction
-                                        $conn->commit();
-                                        
-                                        // Clear session data
-                                        unset($_SESSION['signup_data']);
-                                        
-                                        // Reset rate limiting on successful registration
-                                        $_SESSION['registration_attempts'] = 0;
-                                        
-                                        $success = "✅ Account created successfully! You can now login.";
-                                        
-                                    } else {
-                                        throw new Exception("Database error: " . $insert_stmt->error);
-                                    }
-                                    $insert_stmt->close();
-                                } else {
-                                    throw new Exception("Database error: " . $conn->error);
-                                }
-                            } catch (Exception $e) {
-                                // Rollback transaction on error
-                                $conn->rollback();
-                                $error = "❌ " . $e->getMessage();
-                            }
-                        }
-                        $check_registered_stmt->close();
-                    }
-                } else {
-                    $error = "⚠️ Session expired. Please start registration again.";
-                }
-            } else {
-                $error = "⚠️ Invalid or expired OTP code. Please try again.";
-            }
-            $otp_stmt->close();
-            }
-        }
-    }
-    // Check if this is OTP resend request
-    elseif (isset($_POST['resend_otp'])) {
-        $email = trim($_POST['email'] ?? '');
-        
-        if (!empty($email)) {
-            // Generate new OTP
-            $new_otp = generateOTP();
-            
-            // Clear old OTPs for this email
-            $clear_sql = "UPDATE otp_verifications SET is_verified = TRUE WHERE email = ? AND is_verified = FALSE";
-            $clear_stmt = $conn->prepare($clear_sql);
-            $clear_stmt->bind_param("s", $email);
-            $clear_stmt->execute();
-            $clear_stmt->close();
-            
-            // Insert new OTP
-            $insert_otp_sql = "INSERT INTO otp_verifications (email, otp_code) VALUES (?, ?)";
-            $insert_otp_stmt = $conn->prepare($insert_otp_sql);
-            $insert_otp_stmt->bind_param("ss", $email, $new_otp);
-            
-            if ($insert_otp_stmt->execute()) {
-                // Send email using PHPMailer
-                if (sendOTPEmail($email, $new_otp)) {
-                    $success = "✅ New OTP sent to your email! Check your inbox (and spam folder).";
-                } else {
-                    $error = "⚠️ Failed to send OTP email. Please try again or contact support.";
-                }
-            } else {
-                $error = "⚠️ Failed to generate OTP. Please try again.";
-            }
-            $insert_otp_stmt->close();
-        }
-    }
-    // This is initial registration form submission
-    else {
-        // Get and sanitize form data
-        $first_name = trim($_POST['first_name'] ?? '');
-        $middle_name = trim($_POST['middle_name'] ?? '');
-        $last_name = trim($_POST['last_name'] ?? '');
-        $email = trim($_POST['email'] ?? '');
-        $lrn = trim($_POST['lrn'] ?? '');
-        $password = $_POST['password'] ?? '';
-        $confirm = $_POST['confirm'] ?? '';
-        $registration_code = trim($_POST['registration_code'] ?? '');
-        $agree_terms = isset($_POST['agree_terms']) && $_POST['agree_terms'] == '1';
-
-        // Handle profile picture upload
+        $first_name = trim((string)($_POST['first_name'] ?? ''));
+        $middle_name = trim((string)($_POST['middle_name'] ?? ''));
+        $last_name = trim((string)($_POST['last_name'] ?? ''));
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $lrn = trim((string)($_POST['lrn'] ?? ''));
+        $password = (string)($_POST['password'] ?? '');
+        $confirm = (string)($_POST['confirm'] ?? '');
+        $registration_code = trim((string)($_POST['registration_code'] ?? ''));
+        $agree_terms = isset($_POST['agree_terms']) && (string)$_POST['agree_terms'] === '1';
         $profile_pic = 'default.png';
-        if (!empty($_FILES['profile_pic']['name'])) {
-            if ($_FILES['profile_pic']['error'] === UPLOAD_ERR_OK) {
-                $file_name = $_FILES['profile_pic']['name'];
-                $file_tmp = $_FILES['profile_pic']['tmp_name'];
-                $file_size = $_FILES['profile_pic']['size'];
-                $safe_ext = rv_safe_image_extension($file_tmp);
-                
-                if ($safe_ext !== null) {
-                    if ($file_size <= 2097152) {
-                        $file_name_new = uniqid('pp_', true) . "." . $safe_ext;
-                        $upload_dir = "uploads/";
-                        
-                        if (!is_dir($upload_dir)) {
-                            mkdir($upload_dir, 0755, true);
-                        }
-                        
-                        if (move_uploaded_file($file_tmp, $upload_dir . $file_name_new)) {
-                            $profile_pic = $file_name_new;
-                        } else {
-                            $error = "⚠️ Failed to upload profile picture. Please try again.";
-                        }
+        $uploadedProfilePath = null;
+
+        if ($registration_code === '') {
+            $error = '⚠️ Registration code is required.';
+        } elseif ($first_name === '') {
+            $error = '⚠️ Please enter your first name.';
+        } elseif ($last_name === '') {
+            $error = '⚠️ Please enter your last name.';
+        } elseif ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
+            $error = '⚠️ Please enter a valid email address.';
+        } elseif (!preg_match('/^\d{12}$/', $lrn)) {
+            $error = '⚠️ Please enter a valid 12-digit LRN.';
+        } elseif (preg_match('/^(\d)\1{11}$/', $lrn)) {
+            $error = '⚠️ Invalid LRN number. LRN cannot consist of all identical digits.';
+            logSuspiciousLRN($lrn, 'All identical digits');
+        } elseif (preg_match('/^10(\d)\1{9}$/', $lrn)) {
+            $error = '⚠️ Invalid LRN number. This pattern appears to be fake or test data.';
+            logSuspiciousLRN($lrn, 'Pattern like 10xxxx');
+        } elseif (preg_match('/(\d)\1{9,}/', $lrn)) {
+            $error = '⚠️ Invalid LRN number. Too many consecutive identical digits.';
+            logSuspiciousLRN($lrn, '10+ consecutive same digits');
+        } elseif (isInvalidLRNPattern($lrn)) {
+            $error = '⚠️ Invalid LRN number. Please enter a valid 12-digit LRN.';
+            logSuspiciousLRN($lrn, 'Invalid pattern detected');
+        } elseif (strlen($password) < 6) {
+            $error = '⚠️ Password must be at least 6 characters long.';
+        } elseif (strlen($password) > 4096) {
+            $error = '⚠️ Password is too long.';
+        } elseif ($password !== $confirm) {
+            $error = '⚠️ Passwords do not match.';
+        } elseif (!$agree_terms) {
+            $error = '⚠️ You must agree to the Terms and Conditions to register.';
+        }
+
+        if ($error === '') {
+            // Central limiter bypasses direct localhost/private XAMPP requests.
+            $ipLimit = rv_rate_limit_consume($conn, 'signup_ip', rv_client_ip(), 12, 3600);
+            $emailLimit = rv_rate_limit_consume($conn, 'signup_email', $email, 6, 3600);
+            if (!$ipLimit['allowed'] || !$emailLimit['allowed']) {
+                $error = '⚠️ Too many registration attempts. Please try again later.';
+            }
+        }
+
+        if ($error === '' && !empty($_FILES['profile_pic']['name'])) {
+            $upload = $_FILES['profile_pic'];
+            if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                $error = '⚠️ File upload error. Please try again.';
+            } elseif ((int)($upload['size'] ?? 0) > 2097152) {
+                $error = '⚠️ Profile picture must be less than 2MB.';
+            } else {
+                $tmp = (string)($upload['tmp_name'] ?? '');
+                $safeExt = rv_safe_image_extension($tmp);
+                if ($safeExt === null) {
+                    $error = '⚠️ Profile picture must be JPG, PNG, or GIF.';
+                } else {
+                    $uploadDir = __DIR__ . '/uploads';
+                    if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+                        $error = '⚠️ Failed to prepare the profile-picture folder.';
                     } else {
-                        $error = "⚠️ Profile picture must be less than 2MB.";
-                    }
-                } else {
-                    $error = "⚠️ Profile picture must be JPG, PNG, or GIF.";
-                }
-            } else {
-                $error = "⚠️ File upload error. Please try again.";
-            }
-        }
-
-        // Validate inputs if no upload errors
-        if (empty($error)) {
-            // Validate registration code first
-            if (empty($registration_code)) {
-                $error = "⚠️ Registration code is required.";
-            }
-            // Validate first name
-            elseif (empty($first_name)) {
-                $error = "⚠️ Please enter your first name.";
-            }
-            // Validate last name
-            elseif (empty($last_name)) {
-                $error = "⚠️ Please enter your last name.";
-            }
-            // Validate email
-            elseif (empty($email)) {
-                $error = "⚠️ Email address is required.";
-            }
-            elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $error = "⚠️ Please enter a valid email address.";
-            }
-            // Validate LRN format (12 digits)
-            elseif (empty($lrn)) {
-                $error = "⚠️ LRN is required.";
-            }
-            elseif (!preg_match('/^\d{12}$/', $lrn)) {
-                $error = "⚠️ Please enter a valid 12-digit LRN.";
-            }
-            // NEW: Check for all same digits (e.g., 111111111111, 000000000000)
-            elseif (preg_match('/^(\d)\1{11}$/', $lrn)) {
-                $error = "⚠️ Invalid LRN number. LRN cannot consist of all identical digits.";
-                // Log suspicious attempt
-                logSuspiciousLRN($lrn, "All identical digits");
-            }
-            // NEW: Check for suspicious patterns like 109999999999
-            elseif (preg_match('/^10(\d)\1{9}$/', $lrn)) {
-                $error = "⚠️ Invalid LRN number. This pattern appears to be fake or test data.";
-                logSuspiciousLRN($lrn, "Pattern like 10xxxx");
-            }
-            // NEW: Check for 10+ consecutive same digits
-            elseif (preg_match('/(\d)\1{9,}/', $lrn)) {
-                $error = "⚠️ Invalid LRN number. Too many consecutive identical digits.";
-                logSuspiciousLRN($lrn, "10+ consecutive same digits");
-            }
-            // NEW: Check for common invalid patterns
-            elseif (isInvalidLRNPattern($lrn)) {
-                $error = "⚠️ Invalid LRN number. Please enter a valid 12-digit LRN.";
-                logSuspiciousLRN($lrn, "Invalid pattern detected");
-            }
-            // Validate password
-            elseif (strlen($password) < 6) {
-                $error = "⚠️ Password must be at least 6 characters long.";
-            }
-            elseif ($password !== $confirm) {
-                $error = "⚠️ Passwords do not match.";
-            }
-            // Validate terms agreement
-            elseif (!$agree_terms) {
-                $error = "⚠️ You must agree to the Terms and Conditions to register.";
-            }
-        }
-
-        // If no validation errors, check registration code
-        if (empty($error)) {
-            // Verify registration code
-            $code_sql = "SELECT * FROM registration_codes 
-                        WHERE code = ? AND is_active = TRUE 
-                        AND (expires_at IS NULL OR expires_at > NOW())
-                        AND used_count < max_uses";
-            $code_stmt = $conn->prepare($code_sql);
-            $code_stmt->bind_param("s", $registration_code);
-            $code_stmt->execute();
-            $code_result = $code_stmt->get_result();
-            
-            if ($code_result->num_rows === 0) {
-                $error = "⚠️ Invalid or expired registration code. Please contact your administrator.";
-                $code_stmt->close();
-            } else {
-                $valid_code = $code_result->fetch_assoc();
-                $code_id = $valid_code['id'];
-                $code_stmt->close();
-                
-                // Check if Email or LRN already exists
-                $check_registered_sql = "SELECT id FROM users WHERE lrn = ? OR email = ?";
-                $check_registered_stmt = $conn->prepare($check_registered_sql);
-                $check_registered_stmt->bind_param("ss", $lrn, $email);
-                $check_registered_stmt->execute();
-                $registered_result = $check_registered_stmt->get_result();
-
-                if ($registered_result->num_rows > 0) {
-                    $error = "⚠️ This LRN or email is already registered. Please login instead.";
-                    $check_registered_stmt->close();
-                } else {
-                    try {
-                        $conn->begin_transaction();
-                        $insert_sql = "INSERT INTO users (first_name, middle_name, last_name, email, lrn, password_hash, role, profile_pic, verified, terms_agreed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ? )";
-                        $insert_stmt = $conn->prepare($insert_sql);
-                        $password_hash = password_hash($password, PASSWORD_DEFAULT);
-                        $terms_agreed_at = date('Y-m-d H:i:s');
-                        $insert_stmt->bind_param("sssssssss", $first_name, $middle_name, $last_name, $email, $lrn, $password_hash, $role_value, $profile_pic, $terms_agreed_at);
-                        $insert_stmt->execute();
-                        $new_user_id = (int)$insert_stmt->insert_id;
-                        $insert_stmt->close();
-
-                        $update_code_stmt = $conn->prepare("UPDATE registration_codes SET used_count = used_count + 1 WHERE id = ?");
-                        $update_code_stmt->bind_param("i", $code_id);
-                        $update_code_stmt->execute();
-                        $update_code_stmt->close();
-                        $conn->commit();
-
-                        $issued = rv_issue_verification_code($conn, $new_user_id);
-                        if (!sendVerificationCode($email, $issued['code'])) {
-                            $error = "⚠️ Account created, but the verification email could not be sent. Try logging in to request a new code.";
-                        } else {
-                            $_SESSION['pending_verification_user_id'] = $new_user_id;
-                            $_SESSION['pending_verification_email'] = $email;
-                            header('Location: verify-email.php');
-                            exit();
+                        $profile_pic = 'pp_' . bin2hex(random_bytes(12)) . '.' . $safeExt;
+                        $uploadedProfilePath = $uploadDir . '/' . $profile_pic;
+                        if (!move_uploaded_file($tmp, $uploadedProfilePath)) {
+                            $uploadedProfilePath = null;
+                            $profile_pic = 'default.png';
+                            $error = '⚠️ Failed to upload profile picture. Please try again.';
                         }
-                    } catch (Throwable $e) {
-                        $conn->rollback();
-                        error_log('Registration verification setup failed: ' . $e->getMessage());
-                        $error = "⚠️ We could not complete registration. Please try again.";
                     }
                 }
-               
+            }
+        }
+
+        if ($error === '') {
+            $transactionStarted = false;
+            $registrationCommitted = false;
+            $stage = 'schema inspection';
+
+            try {
+                $usersSchema = rv_registration_users_schema($conn);
+                rv_registration_codes_schema_assert($conn);
+                rv_email_verification_schema_assert($conn);
+
+                // profile_pic is optional in compatible legacy users tables. If
+                // the column does not exist, do not leave an orphan upload.
+                if (!isset($usersSchema['profile_pic']) && $uploadedProfilePath !== null && is_file($uploadedProfilePath)) {
+                    @unlink($uploadedProfilePath);
+                    $uploadedProfilePath = null;
+                    $profile_pic = 'default.png';
+                }
+
+                $stage = 'role resolution';
+                $roleValue = rv_registration_student_role($conn, $usersSchema);
+
+                $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+                if (!is_string($passwordHash) || $passwordHash === '') {
+                    throw new RuntimeException('Password hashing failed.');
+                }
+
+                foreach ([
+                    'first_name' => $first_name,
+                    'last_name' => $last_name,
+                    'email' => $email,
+                    'lrn' => $lrn,
+                    'password_hash' => $passwordHash,
+                    'role' => $roleValue,
+                ] as $column => $value) {
+                    rv_signup_assert_value_fits($usersSchema, $column, $value);
+                }
+                if (isset($usersSchema['middle_name'])) rv_signup_assert_value_fits($usersSchema, 'middle_name', $middle_name);
+                if (isset($usersSchema['profile_pic'])) rv_signup_assert_value_fits($usersSchema, 'profile_pic', $profile_pic);
+
+                $stage = 'registration transaction';
+                $conn->begin_transaction();
+                $transactionStarted = true;
+
+                // Lock the registration code so max_uses cannot be oversubscribed.
+                $stage = 'registration-code lookup';
+                $codeStmt = $conn->prepare('SELECT id, is_active, expires_at, used_count, max_uses FROM registration_codes WHERE code = ? LIMIT 1 FOR UPDATE');
+                if (!$codeStmt) throw new RuntimeException('Registration code lookup preparation failed: ' . $conn->error);
+                if (!$codeStmt->bind_param('s', $registration_code)) throw new RuntimeException('Registration code lookup binding failed: ' . $codeStmt->error);
+                if (!$codeStmt->execute()) throw new RuntimeException('Registration code lookup failed: ' . $codeStmt->error);
+                $codeStmt->store_result();
+                $codeStmt->bind_result($codeId, $codeActive, $codeExpiresAt, $codeUsedCount, $codeMaxUses);
+                $hasCode = $codeStmt->fetch();
+                $codeStmt->close();
+
+                $codeValid = $hasCode
+                    && (int)$codeActive === 1
+                    && ((string)$codeExpiresAt === '' || $codeExpiresAt === null || (strtotime((string)$codeExpiresAt) ?: 0) > time())
+                    && (int)$codeUsedCount < (int)$codeMaxUses;
+                if (!$codeValid) {
+                    throw new DomainException('INVALID_REGISTRATION_CODE');
+                }
+                $codeId = (int)$codeId;
+
+                // One authoritative duplicate check for both email and LRN.
+                $stage = 'duplicate-account check';
+                $duplicateStmt = $conn->prepare('SELECT id FROM users WHERE email = ? OR lrn = ? LIMIT 2 FOR UPDATE');
+                if (!$duplicateStmt) throw new RuntimeException('Duplicate account check preparation failed: ' . $conn->error);
+                if (!$duplicateStmt->bind_param('ss', $email, $lrn)) throw new RuntimeException('Duplicate account check binding failed: ' . $duplicateStmt->error);
+                if (!$duplicateStmt->execute()) throw new RuntimeException('Duplicate account check failed: ' . $duplicateStmt->error);
+                $duplicateStmt->store_result();
+                $duplicateExists = $duplicateStmt->num_rows > 0;
+                $duplicateStmt->close();
+                if ($duplicateExists) {
+                    throw new DomainException('DUPLICATE_ACCOUNT');
+                }
+
+                $stage = 'users insert';
+                $newUserId = rv_registration_insert_user($conn, $usersSchema, [
+                    'first_name' => $first_name,
+                    'middle_name' => $middle_name,
+                    'last_name' => $last_name,
+                    'email' => $email,
+                    'lrn' => $lrn,
+                    'password_hash' => $passwordHash,
+                    'role' => $roleValue,
+                    'profile_pic' => $profile_pic,
+                    'terms_agreed_at' => date('Y-m-d H:i:s'),
+                ]);
+
+                // Create the only signup OTP inside the same transaction. The user
+                // remains verified=0 until api/verification/verify.php accepts it.
+                $stage = 'verification-code insert';
+                $issued = rv_issue_verification_code($conn, $newUserId, false, false);
+
+                $stage = 'registration-code consumption';
+                $consumeStmt = $conn->prepare('UPDATE registration_codes SET used_count = used_count + 1 WHERE id = ? AND is_active = 1 AND used_count < max_uses');
+                if (!$consumeStmt) throw new RuntimeException('Registration code update preparation failed: ' . $conn->error);
+                if (!$consumeStmt->bind_param('i', $codeId)) throw new RuntimeException('Registration code update binding failed: ' . $consumeStmt->error);
+                if (!$consumeStmt->execute()) throw new RuntimeException('Registration code update failed: ' . $consumeStmt->error);
+                if ($consumeStmt->affected_rows !== 1) {
+                    $consumeStmt->close();
+                    throw new RuntimeException('Registration code was not consumed; it may have become unavailable.');
+                }
+                $consumeStmt->close();
+
+                $conn->commit();
+                $transactionStarted = false;
+                $registrationCommitted = true;
+
+                $_SESSION['pending_verification_user_id'] = $newUserId;
+                $_SESSION['pending_verification_email'] = $email;
+                unset($_SESSION['signup_data']);
+
+                $stage = 'verification email send';
+                if (!sendVerificationCode($email, (string)$issued['code'])) {
+                    $error = '⚠️ Account created, but the verification email could not be sent. Sign in with the new account and continue email verification to resend the code.';
+                } else {
+                    header('Location: verify-email.php');
+                    exit;
+                }
+            } catch (DomainException $e) {
+                if ($transactionStarted) {
+                    $conn->rollback();
+                    $transactionStarted = false;
+                }
+                if ($uploadedProfilePath !== null && !$registrationCommitted && is_file($uploadedProfilePath)) {
+                    @unlink($uploadedProfilePath);
+                }
+                if ($e->getMessage() === 'DUPLICATE_ACCOUNT') {
+                    $error = '⚠️ This LRN or email is already registered. Please login instead.';
+                } elseif ($e->getMessage() === 'INVALID_REGISTRATION_CODE') {
+                    $error = '⚠️ Invalid, expired, inactive, or fully-used registration code. Please contact your administrator.';
+                } else {
+                    rv_auth_log_exception('signup-' . $stage, $e);
+                    $error = '⚠️ We could not complete registration. Please try again.';
+                }
+            } catch (Throwable $e) {
+                if ($transactionStarted) {
+                    $conn->rollback();
+                    $transactionStarted = false;
+                }
+                if ($uploadedProfilePath !== null && !$registrationCommitted && is_file($uploadedProfilePath)) {
+                    @unlink($uploadedProfilePath);
+                }
+
+                rv_auth_log_exception('signup-' . $stage, $e);
+
+                if ((int)$e->getCode() === 1062) {
+                    $error = '⚠️ This LRN or email is already registered. Please login instead.';
+                } elseif ($registrationCommitted) {
+                    $error = '⚠️ Account created, but verification could not be completed. Sign in and continue email verification.';
+                } else {
+                    $detail = rv_auth_local_error_detail($stage, $e);
+                    $error = $detail !== ''
+                        ? '⚠️ Registration failed on local XAMPP — ' . $detail
+                        : '⚠️ We could not complete registration. Please try again.';
+                }
             }
         }
     }
@@ -1518,14 +1222,14 @@ body::before {
       </div>
       <h1 class="main-heading">ResearchVault</h1>
       <p class="sub-heading">
-        <?php echo $otp_sent ? 'Email Verification' : 'Student Registration'; ?>
+        Student Registration
       </p>
     </div>
 
     <div class="school-notice">
       <strong>🏫 Luis Y. Ferrer Jr. Senior High School</strong><br>
       <small>
-        <?php echo $otp_sent ? 'Verify your email to complete registration' : 'Registration requires a code from administrator'; ?>
+        Registration requires a code from administrator
       </small>
     </div>
 
@@ -1536,53 +1240,6 @@ body::before {
     <?php if (!empty($success)): ?>
       <div class="success-msg"><?php echo htmlspecialchars($success); ?></div>
     <?php endif; ?>
-
-    <?php if ($otp_sent && isset($_SESSION['signup_data']['email'])): ?>
-      <!-- OTP Verification Form -->
-      <form action="signup.php" method="POST" id="otpForm">
-        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
-        <input type="hidden" name="email" value="<?php echo htmlspecialchars($_SESSION['signup_data']['email']); ?>">
-        
-        <div class="back-button" onclick="window.location.href='signup.php'">
-          <i class="fas fa-arrow-left"></i> Back to Registration
-        </div>
-        
-        <div class="school-notice">
-          <p>We sent a 6-digit OTP to:</p>
-          <p class="otp-email"><?php echo htmlspecialchars($_SESSION['signup_data']['email']); ?></p>
-          <p><small>Check your spam folder if you don't see it in your inbox.</small></p>
-        </div>
-        
-        <div class="form-group">
-          <div class="otp-container" id="otpContainer">
-            <input type="text" name="otp1" class="otp-input" maxlength="1" data-index="1" autocomplete="off">
-            <input type="text" name="otp2" class="otp-input" maxlength="1" data-index="2" autocomplete="off">
-            <input type="text" name="otp3" class="otp-input" maxlength="1" data-index="3" autocomplete="off">
-            <input type="text" name="otp4" class="otp-input" maxlength="1" data-index="4" autocomplete="off">
-            <input type="text" name="otp5" class="otp-input" maxlength="1" data-index="5" autocomplete="off">
-            <input type="text" name="otp6" class="otp-input" maxlength="1" data-index="6" autocomplete="off">
-          </div>
-          <input type="hidden" name="otp_code" id="otpCode">
-          
-          <div class="text-center mt-4">
-            <p class="timer-text" id="timer">10:00</p>
-            <p>Didn't receive the code? 
-              <span class="resend-link" id="resendLink" onclick="resendOTP()">Resend OTP</span>
-            </p>
-          </div>
-        </div>
-        
-        <button type="submit" name="verify_otp" class="signup-button">
-          <i class="fas fa-check-circle"></i> Verify & Create Account
-        </button>
-        
-        <form action="signup.php" method="POST" style="display: none;" id="resendForm">
-          <input type="hidden" name="email" value="<?php echo htmlspecialchars($_SESSION['signup_data']['email']); ?>">
-          <input type="hidden" name="resend_otp" value="1">
-        </form>
-      </form>
-      
-    <?php else: ?>
       <!-- Original Registration Form -->
       <form action="signup.php" method="POST" enctype="multipart/form-data" id="signupForm">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
@@ -1678,7 +1335,6 @@ body::before {
           <span id="buttonSpinner" class="loading-spinner" style="display: none;"></span>
         </button>
       </form>
-    <?php endif; ?>
 
     <div class="login-link">
       Already have an account? <a href="login.php">Login here</a> |
@@ -1766,111 +1422,8 @@ function isValidLRNFormat(lrn) {
 
 document.addEventListener('DOMContentLoaded', function() {
     createParticles();
-    
-    <?php if ($otp_sent): ?>
-    // OTP input handling
-    const otpInputs = document.querySelectorAll('.otp-input');
-    const otpCodeInput = document.getElementById('otpCode');
-    
-    otpInputs.forEach((input, index) => {
-        // Focus on first input
-        if (index === 0) {
-            input.focus();
-        }
-        
-        input.addEventListener('input', (e) => {
-            const value = e.target.value;
-            
-            // If value is entered, move to next input
-            if (value.length === 1 && index < otpInputs.length - 1) {
-                otpInputs[index + 1].focus();
-            }
-            
-            // Update hidden OTP code
-            updateOTPCode();
-        });
-        
-        input.addEventListener('keydown', (e) => {
-            // Handle backspace
-            if (e.key === 'Backspace') {
-                if (input.value === '' && index > 0) {
-                    otpInputs[index - 1].focus();
-                }
-                // Clear current input on backspace
-                setTimeout(() => updateOTPCode(), 0);
-            }
-        });
-        
-        input.addEventListener('paste', (e) => {
-            e.preventDefault();
-            const pasteData = e.clipboardData.getData('text').trim();
-            if (/^\d{6}$/.test(pasteData)) {
-                for (let i = 0; i < 6; i++) {
-                    if (otpInputs[i]) {
-                        otpInputs[i].value = pasteData[i];
-                    }
-                }
-                updateOTPCode();
-                otpInputs[5].focus();
-            }
-        });
-    });
-    
-    function updateOTPCode() {
-        let otp = '';
-        otpInputs.forEach(input => {
-            otp += input.value;
-        });
-        otpCodeInput.value = otp;
-    }
-    
-    // Start OTP timer
-    startTimer(600); // 10 minutes
-    
-    <?php endif; ?>
 });
 
-// OTP Timer Function
-function startTimer(duration) {
-    let timer = duration;
-    const timerElement = document.getElementById('timer');
-    const resendLink = document.getElementById('resendLink');
-    
-    const interval = setInterval(function () {
-        const minutes = Math.floor(timer / 60);
-        const seconds = timer % 60;
-        
-        timerElement.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-        
-        if (--timer < 0) {
-            clearInterval(interval);
-            timerElement.textContent = "OTP Expired";
-            resendLink.style.display = 'inline';
-        }
-    }, 1000);
-}
-
-// Resend OTP Function
-function resendOTP() {
-    const resendLink = document.getElementById('resendLink');
-    const timerElement = document.getElementById('timer');
-    
-    // Disable resend link temporarily
-    resendLink.style.opacity = '0.5';
-    resendLink.style.pointerEvents = 'none';
-    resendLink.textContent = 'Sending...';
-    
-    // Submit the resend form
-    document.getElementById('resendForm').submit();
-    
-    // Re-enable after 30 seconds
-    setTimeout(() => {
-        resendLink.style.opacity = '1';
-        resendLink.style.pointerEvents = 'auto';
-        resendLink.textContent = 'Resend OTP';
-        timerElement.textContent = "Resend available";
-    }, 30000);
-}
 
 // Enhanced LRN validation with pattern detection
 document.getElementById('lrn')?.addEventListener('input', function(e) {
@@ -1990,7 +1543,7 @@ document.getElementById('signupForm')?.addEventListener('submit', function(e) {
     const last_name = document.querySelector('input[name="last_name"]');
     const lrn = document.getElementById('lrn');
     const password = document.getElementById('password');
-    const confirm = document.getElementById('confirm');
+    const confirmInput = document.getElementById('confirm');
     
     // Check registration code
     if (registrationCode.value.trim() === '') {
@@ -2026,7 +1579,7 @@ document.getElementById('signupForm')?.addEventListener('submit', function(e) {
     
     // Check if LRN is suspicious
     if (isSuspiciousLRN(lrn.value)) {
-        if (!confirm('⚠️ This LRN looks suspicious. Are you sure this is your correct LRN?')) {
+        if (!window.confirm('⚠️ This LRN looks suspicious. Are you sure this is your correct LRN?')) {
             e.preventDefault();
             resetButtonState();
             lrn.focus();
@@ -2042,7 +1595,7 @@ document.getElementById('signupForm')?.addEventListener('submit', function(e) {
         return;
     }
     
-    if (password.value !== confirm.value) {
+    if (password.value !== confirmInput.value) {
         alert('Passwords do not match!');
         e.preventDefault();
         resetButtonState();
@@ -2069,15 +1622,6 @@ window.addEventListener('pageshow', function(e) {
 });
 
 // OTP Form Validation
-document.getElementById('otpForm')?.addEventListener('submit', function(e) {
-    const otpCode = document.getElementById('otpCode').value;
-    
-    if (!/^\d{6}$/.test(otpCode)) {
-        e.preventDefault();
-        alert('Please enter a valid 6-digit OTP code.');
-        return;
-    }
-});
 </script>
 
 </body>

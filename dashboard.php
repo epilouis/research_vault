@@ -116,22 +116,9 @@ if (!function_exists('has_user_reviewed')) {
     }
 }
 
-// ========== FEEDBACK TRIGGER LOGIC ==========
+// Automatic feedback prompting is handled only when the user chooses Logout.
+// Manual feedback UI can still be opened from pages that expose it.
 $show_feedback_modal = false;
-if (isset($_SESSION['user_id'])) {
-    $uid = $_SESSION['user_id'];
-    if (!has_user_reviewed($uid)) {
-        if (!isset($_SESSION['feedback_maybe_later']) || $_SESSION['feedback_maybe_later'] < time() - 30*24*3600) {
-            $viewCount = $_SESSION['research_views'] ?? 0;
-            $downloadCount = $_SESSION['research_downloads'] ?? 0;
-            $sessionStart = $_SESSION['login_time'] ?? time();
-            $sessionDuration = time() - $sessionStart;
-            if ($viewCount >= 5 || $downloadCount >= 1 || $sessionDuration > 300) {
-                $show_feedback_modal = true;
-            }
-        }
-    }
-}
 
 // ========== EXISTING ANALYTICS ==========
 $pageTitle = 'Dashboard';
@@ -238,7 +225,7 @@ $totalTeacherPages = ceil($totalTeachers / $teachersPerPage);
     <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="assets/css/dashboard.css?v=7">
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 
 <button id="themeToggle" aria-label="Toggle theme">🌓</button>

@@ -447,7 +447,7 @@ body::before {
     color: white;
 }
 </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 
 <div class="floating-particles" id="particles-container"></div>

@@ -3,7 +3,8 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 0);
 
-session_start();
+require_once 'includes/security.php';
+rv_start_session();
 
 $page_title = "Terms and Conditions - ResearchVault";
 ?>
@@ -156,7 +157,7 @@ $page_title = "Terms and Conditions - ResearchVault";
             flex-wrap: wrap;
         }
     </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body class="min-h-screen">
     <div class="container mx-auto px-4 py-8 max-w-4xl">
         <div class="window-controls">

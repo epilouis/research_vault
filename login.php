@@ -9,6 +9,13 @@ ini_set('display_errors', 0);
 $error = "";
 $success = "";
 $verificationRequired = false;
+$identifierValue = trim((string)($_POST['identifier'] ?? ''));
+
+if (isset($_GET['verified'])) {
+    $success = "Email verified. You can now sign in.";
+} elseif (isset($_GET['logged_out'])) {
+    $success = "You have been signed out safely.";
+}
 
 // Redirect if already logged in
 if (isset($_SESSION['user_id'])) {
@@ -17,13 +24,19 @@ if (isset($_SESSION['user_id'])) {
 }
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $identifier = trim($_POST['identifier'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $identifier = filter_var($identifierValue, FILTER_VALIDATE_EMAIL)
+        ? strtolower($identifierValue)
+        : $identifierValue;
+    $password = (string)($_POST['password'] ?? '');
     $agree_terms = isset($_POST['agree_terms']) && $_POST['agree_terms'] == '1';
 
     // Validate inputs
-    if (empty($identifier) || empty($password)) {
+    if (!rv_verify_csrf($_POST['csrf_token'] ?? null)) {
+        $error = "⚠️ Your session token expired. Refresh and try again.";
+    } elseif ($identifier === '' || $password === '') {
         $error = "⚠️ Please enter both Email/LRN and password.";
+    } elseif (strlen($identifier) > 254 || strlen($password) > 4096) {
+        $error = "⚠️ Invalid email/LRN or password.";
     } elseif (!$agree_terms) {
         $error = "⚠️ You must agree to the Terms and Conditions to login.";
     } else {
@@ -32,73 +45,89 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         if (!$ipLimit['allowed'] || !$accountLimit['allowed']) {
             $error = "⚠️ Too many login attempts. Please try again later.";
         } else {
-        // Use prepared statement to prevent SQL injection
-        $sql = "SELECT id, email, lrn, password_hash, first_name, middle_name, last_name, role, profile_pic, strand, verified FROM users WHERE email = ? OR lrn = ?";
-        $stmt = $conn->prepare($sql);
-        
-        if ($stmt) {
-            $stmt->bind_param("ss", $identifier, $identifier);
-            $stmt->execute();
-            $result = $stmt->get_result();
+            try {
+                // bind_result works even on hosts that do not provide mysqli::get_result().
+                $sql = "SELECT id, email, lrn, password_hash, first_name, middle_name, last_name, role, profile_pic, strand, verified FROM users WHERE email = ? OR lrn = ? LIMIT 1";
+                $stmt = $conn->prepare($sql);
+                if (!$stmt) {
+                    throw new RuntimeException('Login lookup preparation failed: ' . $conn->error);
+                }
+                $stmt->bind_param("ss", $identifier, $identifier);
+                if (!$stmt->execute()) {
+                    throw new RuntimeException('Login lookup failed: ' . $stmt->error);
+                }
+                $stmt->store_result();
+                $stmt->bind_result(
+                    $accountId,
+                    $accountEmail,
+                    $accountLrn,
+                    $accountPasswordHash,
+                    $firstName,
+                    $middleName,
+                    $lastName,
+                    $accountRole,
+                    $profilePic,
+                    $strand,
+                    $accountVerified
+                );
+                $accountFound = $stmt->num_rows === 1 && $stmt->fetch();
+                $stmt->close();
 
-            if ($result->num_rows == 1) {
-                $row = $result->fetch_assoc();
-
-                // Check password directly (no email verification needed)
-                if (password_verify($password, $row['password_hash'])) {
-                    if ((int)($row['verified'] ?? 1) !== 1) {
-                        $_SESSION['pending_verification_user_id'] = (int)$row['id'];
-                        $_SESSION['pending_verification_email'] = (string)$row['email'];
+                if ($accountFound && password_verify($password, (string)$accountPasswordHash)) {
+                    if ((int)$accountVerified !== 1) {
+                        $_SESSION['pending_verification_user_id'] = (int)$accountId;
+                        $_SESSION['pending_verification_email'] = (string)$accountEmail;
                         $verificationRequired = true;
                         $error = "Your email hasn't been verified yet.";
                     } else {
-                    // Build full name from first_name, middle_name, and last_name
-                    $fullName = trim(
-                        $row['first_name'] . ' ' .
-                        (!empty($row['middle_name']) ? $row['middle_name'] . ' ' : '') .
-                        $row['last_name']
-                    );
-                    
-                    // If name is empty, use email
-                    if (empty(trim($fullName))) {
-                        $fullName = $row['email'];
-                    }
-                    
-                    // Rotate the session ID at the privilege boundary to prevent fixation.
-                    session_regenerate_id(true);
-                    rv_rate_limit_clear($conn, 'login_account', $identifier);
-                    $_SESSION['login_time'] = time();
+                        $fullName = trim(
+                            (string)$firstName . ' ' .
+                            ($middleName !== null && $middleName !== '' ? (string)$middleName . ' ' : '') .
+                            (string)$lastName
+                        );
+                        if ($fullName === '') {
+                            $fullName = (string)$accountEmail;
+                        }
 
-                    // Set session variables
-                    $_SESSION['user_id'] = $row['id'];
-                    $_SESSION['name'] = $fullName;
-                    $_SESSION['email'] = $row['email'];
-                    $_SESSION['role'] = $row['role'];
-                    $_SESSION['lrn'] = $row['lrn'];
-                    $_SESSION['profile_pic'] = $row['profile_pic'] ?? 'default.png';
-                    
-                    // Store strand if it exists
-                    if (isset($row['strand'])) {
-                        $_SESSION['strand'] = $row['strand'];
-                    }
+                        if (password_needs_rehash((string)$accountPasswordHash, PASSWORD_DEFAULT)) {
+                            $newHash = password_hash($password, PASSWORD_DEFAULT);
+                            if (is_string($newHash)) {
+                                $rehash = $conn->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+                                if ($rehash) {
+                                    $accountId = (int)$accountId;
+                                    $rehash->bind_param('si', $newHash, $accountId);
+                                    $rehash->execute();
+                                    $rehash->close();
+                                }
+                            }
+                        }
 
-                    // Store terms agreement timestamp
-                    $_SESSION['terms_agreed_at'] = date('Y-m-d H:i:s');
+                        session_regenerate_id(true);
+                        rv_rate_limit_clear($conn, 'login_account', $identifier);
+                        unset($_SESSION['pending_verification_user_id'], $_SESSION['pending_verification_email']);
+                        $_SESSION['login_time'] = time();
+                        $_SESSION['user_id'] = (int)$accountId;
+                        $_SESSION['name'] = $fullName;
+                        $_SESSION['email'] = (string)$accountEmail;
+                        $_SESSION['role'] = in_array((string)$accountRole, ['student', 'admin'], true)
+                            ? (string)$accountRole
+                            : 'student';
+                        $_SESSION['lrn'] = (string)($accountLrn ?? '');
+                        $_SESSION['profile_pic'] = (string)($profilePic ?: 'default.png');
+                        $_SESSION['strand'] = (string)($strand ?? '');
+                        $_SESSION['terms_agreed_at'] = date('Y-m-d H:i:s');
 
-                    // Redirect based on role
-                    header("Location: dashboard.php");
-                    exit();
+                        $_SESSION['rv_login_transition'] = true;
+                        header("Location: login_transition.php");
+                        exit();
                     }
                 } else {
                     $error = "⚠️ Invalid email/LRN or password.";
                 }
-            } else {
-                $error = "⚠️ Invalid email/LRN or password.";
+            } catch (Throwable $e) {
+                error_log('ResearchVault login failed: ' . $e->getMessage());
+                $error = "❌ We couldn't sign you in right now. Please try again later.";
             }
-            $stmt->close();
-        } else {
-            $error = "❌ Database error. Please try again.";
-        }
         }
     }
 }
@@ -805,7 +834,8 @@ body::before {
     }
 }
 </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/auth-transitions.css?v=1">
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script><script src="assets/js/login-auth-motion.js?v=1" defer></script></head>
 <body>
 
 <div class="floating-particles" id="particles-container"></div>
@@ -832,10 +862,11 @@ body::before {
     <?php endif; ?>
 
     <form action="login.php" method="POST" id="loginForm">
+      <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
       <div class="form-group">
         <i class="input-icon fas fa-user"></i>
         <input type="text" name="identifier" placeholder="Enter Email or LRN" class="form-input" 
-               value="<?php echo htmlspecialchars($_POST['identifier'] ?? ''); ?>" required 
+               value="<?php echo htmlspecialchars($identifierValue, ENT_QUOTES, 'UTF-8'); ?>" required 
                autocomplete="username">
       </div>
       
@@ -870,6 +901,15 @@ body::before {
   <a href="forgot_password.php">Forgot your password?</a>
 </div>
   </div>
+</div>
+
+<div class="rv-auth-overlay" id="loginAuthOverlay" aria-hidden="true" role="status" aria-live="polite">
+  <div class="rv-auth-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="rv-auth-vault-mark" aria-hidden="true">RV</div>
+  <p class="rv-auth-kicker">ResearchVault Security</p>
+  <h2>Opening the vault</h2>
+  <p class="rv-auth-message">Verifying your account and preparing your workspace.</p>
+  <div class="rv-auth-progress"><span></span></div>
 </div>
 
 <script>

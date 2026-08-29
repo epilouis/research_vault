@@ -171,7 +171,7 @@ $currentPageFile = 'research.php';
 <link rel="stylesheet" href="assets/css/research.css?v=7">
 <link rel="stylesheet" href="assets/css/awards.css?v=1">
 <link rel="stylesheet" href="assets/react-comments/research-comments.css?v=2">
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">🌓</button>
 
@@ -182,7 +182,7 @@ $currentPageFile = 'research.php';
     <!-- Main Content -->
     <main class="right-panel" id="main-content">
         <?php if ($success_message): ?>
-        <div class="toast success" id="successToast">✅ <?php echo htmlspecialchars($success_message); ?></div>
+        <div class="toast success" id="successToast" data-rv-toast="<?php echo htmlspecialchars($success_message, ENT_QUOTES, 'UTF-8'); ?>" data-rv-toast-type="success">✅ <?php echo htmlspecialchars($success_message); ?></div>
         <?php endif; ?>
         <?php if ($error_message): ?>
         <div class="toast error" id="errorToast">❌ <?php echo htmlspecialchars($error_message); ?></div>
@@ -380,10 +380,10 @@ $currentPageFile = 'research.php';
                                             <div class="comment-author-row">
                                                 <div><div class="comment-author"><?php echo htmlspecialchars($comment['commenter_name']); ?><?php if((int)$comment['commenter_id']===(int)$research['user_id']):?><span class="badge badge-purple" style="margin-left:.35rem">Uploader</span><?php endif;?></div><div class="comment-time"><?php echo formatDate($comment['created_at']); ?></div></div>
                                                 <?php if ($comment['commenter_id'] == $user_id || $role === 'admin'): ?>
-                                                <form method="POST" class="delete-form">
+                                                <form method="POST" class="delete-form" data-rv-confirm="Delete this comment?" data-rv-confirm-title="Delete comment?" data-rv-confirm-ok="Delete comment" data-rv-confirm-tone="danger">
                                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                                                     <input type="hidden" name="delete_comment" value="<?php echo $comment['id']; ?>">
-                                                    <button type="submit" class="delete-comment-btn" onclick="return confirm('Are you sure you want to delete this comment?');">🗑️ Delete</button>
+                                                    <button type="submit" class="delete-comment-btn">🗑️ Delete</button>
                                                 </form>
                                                 <?php endif; ?>
                                             </div>
@@ -868,14 +868,6 @@ window.showToast = function showToast(message, type = 'success') {
     }, 3000);
 }
 
-document.querySelectorAll('.delete-form').forEach(form => {
-    form.addEventListener('submit', function(e) {
-        if (!confirm('Are you sure you want to delete this comment?')) {
-            e.preventDefault();
-            return false;
-        }
-    });
-});
 
 // ===== Anti‑screenshot measures on the modal =====
 (function() {

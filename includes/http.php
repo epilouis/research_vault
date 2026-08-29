@@ -22,6 +22,9 @@ function rv_http_error(string $message, int $status = 400, array $data = []): vo
 
 function rv_http_redirect(string $path): void
 {
-    header('Location: ' . rv_url($path));
+    if ($path === '' || preg_match('/[\r\n]/', $path) || preg_match('#^[a-z][a-z0-9+.-]*://#i', $path)) {
+        throw new InvalidArgumentException('Redirect path must be a local relative path.');
+    }
+    header('Location: ' . $path);
     exit();
 }

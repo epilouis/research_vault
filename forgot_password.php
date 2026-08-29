@@ -3,80 +3,117 @@ require_once 'includes/db.php';
 require_once 'includes/security.php';
 rv_start_session();
 require_once 'includes/mailer.php';
+require_once 'includes/password_reset.php';
 
-$error = $success = "";
+$error = $success = '';
+$requestAccepted = false;
+$emailValue = trim((string)($_POST['email'] ?? ''));
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_GET['expired'])) {
+    $error = 'Your password-reset session expired. Please request a new OTP.';
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = filter_input(INPUT_POST, 'email', FILTER_VALIDATE_EMAIL);
+    $email = strtolower($emailValue);
+    $isLocalRecovery = rv_is_local_development_host();
+    $stage = 'request validation';
 
-    if (!$email) {
-        $error = "Invalid email.";
+    if (!rv_verify_csrf($_POST['csrf_token'] ?? null)) {
+        $error = 'Your session token expired. Refresh and try again.';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
+        $error = 'Invalid email.';
     } else {
-        // Keep local testing unblocked; production requests remain protected.
-        $isLocalRecovery = rv_is_local_development_host();
-        $ipLimit = $isLocalRecovery ? ['allowed' => true] : rv_rate_limit_consume($conn, 'password_reset_ip', rv_client_ip(), 10, 900);
-        $emailLimit = $isLocalRecovery ? ['allowed' => true] : rv_rate_limit_consume($conn, 'password_reset_email', $email, 3, 900);
+        // Central rate limiter bypasses localhost/private XAMPP automatically.
+        $ipLimit = rv_rate_limit_consume($conn, 'password_reset_ip', rv_client_ip(), 10, 900);
+        $emailLimit = rv_rate_limit_consume($conn, 'password_reset_email', $email, 3, 900);
 
-        if (!$ipLimit['allowed'] || !$emailLimit['allowed']) {
-            $error = "Too many password-reset requests. Please try again later.";
+        if (!$isLocalRecovery && !rv_password_reset_schema_ready($conn)) {
+            rv_schema_report_missing('password recovery', 'database/migrations/013_password_reset_otps.sql');
+            $error = 'Password recovery is temporarily unavailable. Please contact the administrator.';
+        } elseif (!$ipLimit['allowed'] || !$emailLimit['allowed']) {
+            $error = 'Too many password-reset requests. Please try again later.';
         } else {
-            $check = $conn->prepare("SELECT id FROM users WHERE email = ?");
-            if (!$check) {
-                error_log('Password reset lookup preparation failed: ' . $conn->error);
-                $error = "We couldn't process that request right now. Please try again later.";
-            } else {
-                $check->bind_param("s", $email);
-                $check->execute();
-                $check->store_result();
+            $transactionStarted = false;
+            $insertedOtpId = 0;
 
-                if ($check->num_rows === 1) {
+            try {
+                $stage = 'account lookup';
+                $check = $conn->prepare('SELECT id, email FROM users WHERE email = ? LIMIT 1');
+                if (!$check) throw new RuntimeException('Password reset lookup preparation failed: ' . $conn->error);
+                if (!$check->bind_param('s', $email)) throw new RuntimeException('Password reset lookup binding failed: ' . $check->error);
+                if (!$check->execute()) throw new RuntimeException('Password reset lookup failed: ' . $check->error);
+                $check->store_result();
+                $check->bind_result($userId, $accountEmail);
+                $accountExists = $check->fetch();
+                $check->close();
+
+                $flowEmail = $accountExists ? (string)$accountEmail : $email;
+                rv_password_reset_begin_session($flowEmail);
+
+                if ($accountExists) {
+                    $stage = 'OTP generation';
                     $otp = random_int(100000, 999999);
-                    $otpHash = password_hash($otp, PASSWORD_DEFAULT);
-                    $expires = date('Y-m-d H:i:s', strtotime('+10 minutes'));
+                    $otpHash = password_hash((string)$otp, PASSWORD_DEFAULT);
+                    if (!is_string($otpHash) || $otpHash === '') {
+                        throw new RuntimeException('Password reset OTP hashing failed.');
+                    }
+                    $expires = date('Y-m-d H:i:s', time() + RV_PASSWORD_RESET_TTL);
 
                     if ($isLocalRecovery) {
-                        // Local development can test recovery without requiring the OTP table.
+                        // Local XAMPP needs no OTP table and no attempt/resend limits.
                         $_SESSION['local_reset_otp_hash'] = $otpHash;
                         $_SESSION['local_reset_otp_expires'] = strtotime($expires);
                     } else {
-                        $invalidate = $conn->prepare("UPDATE password_reset_otps SET used_at = NOW() WHERE email = ?");
-                        if (!$invalidate) {
-                            error_log('Password reset invalidation preparation failed: ' . $conn->error);
-                            $error = "We couldn't start password recovery right now. Please try again later.";
-                        } else {
-                            $invalidate->bind_param("s", $email);
-                            $invalidate->execute();
-                            $invalidate->close();
-                        }
+                        $stage = 'OTP persistence';
+                        $conn->begin_transaction();
+                        $transactionStarted = true;
 
-                        if ($error === '') {
-                            $stmt = $conn->prepare("INSERT INTO password_reset_otps (email, otp_hash, expires_at) VALUES (?, ?, ?)");
-                            if (!$stmt) {
-                                error_log('Password reset insert preparation failed: ' . $conn->error);
-                                $error = "We couldn't start password recovery right now. Please try again later.";
-                            } else {
-                                $stmt->bind_param("sss", $email, $otpHash, $expires);
-                                if (!$stmt->execute()) {
-                                    error_log('Password reset OTP insert failed: ' . $stmt->error);
-                                    $error = "We couldn't start password recovery right now. Please try again later.";
-                                }
-                                $stmt->close();
-                            }
-                        }
+                        $invalidate = $conn->prepare('UPDATE password_reset_otps SET used_at = NOW() WHERE email = ? AND used_at IS NULL');
+                        if (!$invalidate) throw new RuntimeException('Password reset invalidation preparation failed: ' . $conn->error);
+                        if (!$invalidate->bind_param('s', $flowEmail)) throw new RuntimeException('Password reset invalidation binding failed: ' . $invalidate->error);
+                        if (!$invalidate->execute()) throw new RuntimeException('Password reset invalidation failed: ' . $invalidate->error);
+                        $invalidate->close();
+
+                        $stmt = $conn->prepare('INSERT INTO password_reset_otps (email, otp_hash, expires_at) VALUES (?, ?, ?)');
+                        if (!$stmt) throw new RuntimeException('Password reset insert preparation failed: ' . $conn->error);
+                        if (!$stmt->bind_param('sss', $flowEmail, $otpHash, $expires)) throw new RuntimeException('Password reset insert binding failed: ' . $stmt->error);
+                        if (!$stmt->execute()) throw new RuntimeException('Password reset OTP insert failed: ' . $stmt->error, (int)$stmt->errno);
+                        $insertedOtpId = (int)$stmt->insert_id;
+                        $stmt->close();
+                        if ($insertedOtpId <= 0) throw new RuntimeException('Password reset OTP insert returned no id.');
+
+                        $conn->commit();
+                        $transactionStarted = false;
                     }
 
-                    if ($error === '' && !sendOTP($email, $otp)) {
+                    $stage = 'OTP email send';
+                    if (!sendOTP($flowEmail, $otp)) {
+                        if (!$isLocalRecovery && $insertedOtpId > 0) {
+                            $invalidateSent = $conn->prepare('UPDATE password_reset_otps SET used_at = NOW() WHERE id = ? AND used_at IS NULL');
+                            if (!$invalidateSent) throw new RuntimeException('Failed OTP cleanup preparation failed: ' . $conn->error);
+                            if (!$invalidateSent->bind_param('i', $insertedOtpId)) throw new RuntimeException('Failed OTP cleanup binding failed: ' . $invalidateSent->error);
+                            if (!$invalidateSent->execute()) throw new RuntimeException('Failed OTP cleanup failed: ' . $invalidateSent->error);
+                            $invalidateSent->close();
+                        }
+                        rv_password_reset_clear_session();
                         $error = "We couldn't send the OTP right now. Please try again later.";
                     }
-
-                    if ($error === '') {
-                        $_SESSION['reset_email'] = $email;
-                        $success = "If the email exists, an OTP has been sent. Check your inbox and spam folder.";
-                    }
-                } else {
-                    $success = "If the email exists, an OTP has been sent.";
                 }
-                $check->close();
+
+                if ($error === '') {
+                    // Same wording for existing/non-existing addresses prevents account enumeration.
+                    $success = 'If the email exists, an OTP has been sent.';
+                    $requestAccepted = true;
+                }
+            } catch (Throwable $e) {
+                if ($transactionStarted) {
+                    $conn->rollback();
+                }
+                rv_password_reset_clear_session();
+                rv_auth_log_exception('password-reset-request-' . $stage, $e);
+                $detail = rv_auth_local_error_detail($stage, $e);
+                $error = $detail !== ''
+                    ? 'Local password-recovery error — ' . $detail
+                    : "We couldn't process that request right now. Please try again later.";
             }
         }
     }
@@ -274,7 +311,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         @keyframes otpPlane { 0%, 100% { transform: translateX(0) rotate(0); } 50% { transform: translateX(4px) rotate(8deg); } }
         @media (prefers-reduced-motion: reduce) { .otp-sent, .otp-sent i, #forgotPasswordForm.is-sending .send-otp-icon { animation: none; } }
     </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
     <div class="glass-card">
         <div class="logo">
@@ -289,7 +326,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         <?php endif; ?>
         
-        <?php if (!empty($success)): ?>
+        <?php if ($requestAccepted): ?>
             <div class="success-box otp-sent" role="status">
                 <i class="fas fa-check-circle"></i>
                 <?php echo htmlspecialchars($success); ?>
@@ -303,11 +340,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             
         <?php else: ?>
             <form method="POST" action="" id="forgotPasswordForm">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
                 <div class="form-group">
                     <label for="email">
                         <i class="fas fa-envelope"></i> Your Email Address
                     </label>
-                    <input type="email" name="email" id="email" required autocomplete="email" 
+                    <input type="email" name="email" id="email" required autocomplete="email"
+                           value="<?= htmlspecialchars($emailValue, ENT_QUOTES, 'UTF-8') ?>"
                            placeholder="Enter your registered email" class="form-input" aria-describedby="emailHelp">
                     <p id="emailHelp" style="color: rgba(255, 255, 255, 0.6); font-size: 14px; margin-top: 5px;">
                         We'll send a 6-digit OTP to your email.

@@ -29,12 +29,7 @@ function rv_render_ai_answer(string $text): string
     return nl2br($safe, false);
 }
 
-$rvHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
-$rvHost = preg_replace('/:\d+$/', '', $rvHost);
-$rvIsDev = in_array($rvHost, ['localhost', '127.0.0.1', '::1'], true)
-    || preg_match('/^10\./', $rvHost)
-    || preg_match('/^192\.168\./', $rvHost)
-    || preg_match('/^172\.(1[6-9]|2[0-9]|3[0-1])\./', $rvHost);
+$rvIsDev = rv_is_local_development_host();
 $rvAiHourlyLimit = $rvIsDev ? 100 : 15;
 $rvAiDailyLimit = $rvIsDev ? null : 50;
 

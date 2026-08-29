@@ -15,6 +15,7 @@
 
 require_once __DIR__ . '/config_loader.php';
 require_once __DIR__ . '/search_utils.php';
+require_once __DIR__ . '/schema.php';
 
 function rv_ai_strlen(string $value): int
 {
@@ -60,39 +61,25 @@ function rv_ai_ensure_schema(mysqli $conn): bool
     static $ready = null;
     if ($ready !== null) return $ready;
 
-    // No foreign keys: legacy ResearchVault installs may use different signedness for IDs.
-    $sql1 = "CREATE TABLE IF NOT EXISTS research_ai_index (
-        research_id INT NOT NULL PRIMARY KEY,
-        status ENUM('not_indexed','indexing','indexed','failed') NOT NULL DEFAULT 'not_indexed',
-        source_mode ENUM('abstract','full_text') NOT NULL DEFAULT 'abstract',
-        chunk_count INT UNSIGNED NOT NULL DEFAULT 0,
-        embedding_model VARCHAR(100) NULL,
-        indexed_at DATETIME NULL,
-        last_error VARCHAR(500) NULL,
-        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        INDEX idx_ai_index_status (status)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+    $required = [
+        'research_ai_index' => ['research_id', 'status', 'source_mode', 'chunk_count', 'embedding_model', 'indexed_at', 'last_error', 'updated_at'],
+        'research_ai_chunks' => ['id', 'research_id', 'chunk_index', 'content', 'embedding', 'embedding_model', 'created_at'],
+    ];
 
-    // embedding/embedding_model are retained for compatibility with the earlier migration.
-    // HF mode stores an empty embedding string and marks the retrieval engine in embedding_model.
-    $sql2 = "CREATE TABLE IF NOT EXISTS research_ai_chunks (
-        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        research_id INT NOT NULL,
-        chunk_index INT UNSIGNED NOT NULL,
-        page_number INT NULL,
-        content MEDIUMTEXT NOT NULL,
-        embedding LONGTEXT NOT NULL,
-        embedding_model VARCHAR(100) NOT NULL,
-        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_ai_research_chunk (research_id, chunk_index),
-        INDEX idx_ai_chunks_research (research_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+    $ready = rv_schema_tables_exist($conn, array_keys($required));
+    if ($ready) {
+        foreach ($required as $table => $columns) {
+            foreach ($columns as $column) {
+                if (!rv_schema_column_exists($conn, $table, $column)) {
+                    $ready = false;
+                    break 2;
+                }
+            }
+        }
+    }
 
-    try {
-        $ready = (bool)$conn->query($sql1) && (bool)$conn->query($sql2);
-    } catch (Throwable $e) {
-        error_log('ResearchVault AI schema error: ' . $e->getMessage());
-        $ready = false;
+    if (!$ready) {
+        rv_schema_report_missing('AI research index', 'database/migrations/002_ai_research.sql');
     }
     return $ready;
 }

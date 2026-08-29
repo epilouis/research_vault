@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/schema.php';
 /**
  * Research PDF duplicate protection.
  *
@@ -9,27 +10,15 @@
 function rv_ensure_research_hash_schema(mysqli $conn): bool
 {
     static $ready = null;
-    if ($ready !== null) {
-        return $ready;
+    if ($ready !== null) return $ready;
+
+    $ready = rv_schema_table_exists($conn, 'researches')
+        && rv_schema_column_exists($conn, 'researches', 'file_hash')
+        && rv_schema_index_exists($conn, 'researches', 'uq_researches_file_hash');
+
+    if (!$ready) {
+        rv_schema_report_missing('research PDF duplicate protection', 'database/migrations/009_research_file_hash.sql');
     }
-
-    try {
-        $column = $conn->query("SHOW COLUMNS FROM researches LIKE 'file_hash'");
-        if (!$column || $column->num_rows === 0) {
-            $conn->query("ALTER TABLE researches ADD COLUMN file_hash CHAR(64) NULL AFTER pdf_path");
-        }
-
-        $index = $conn->query("SHOW INDEX FROM researches WHERE Key_name = 'uq_researches_file_hash'");
-        if (!$index || $index->num_rows === 0) {
-            $conn->query("ALTER TABLE researches ADD UNIQUE KEY uq_researches_file_hash (file_hash)");
-        }
-
-        $ready = true;
-    } catch (Throwable $e) {
-        error_log('ResearchVault duplicate-protection schema error: ' . $e->getMessage());
-        $ready = false;
-    }
-
     return $ready;
 }
 

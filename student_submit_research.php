@@ -213,8 +213,8 @@ $readiness = [
 <head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
 <title>ResearchVault — <?= htmlspecialchars($pageTitle) ?></title>
-<link rel="stylesheet" href="assets/submission-workflow.css"><link rel="stylesheet" href="assets/css/rv-ux.css?v=1">
-<script src="assets/submission-workflow.js" defer></script><script src="assets/js/rv-ux.js?v=1" defer></script>
+<link rel="stylesheet" href="assets/submission-workflow.css"><link rel="stylesheet" href="assets/css/rv-ux.css?v=2">
+<script src="assets/submission-workflow.js" defer></script><script src="assets/js/rv-ux.js?v=2" defer></script>
 </head>
 <body>
 <div class="app-container">
@@ -279,7 +279,7 @@ $readiness = [
  }
  form.addEventListener('submit',async function(e){
    e.preventDefault();const submitter=e.submitter;if(!submitter||form.dataset.rvSubmitting==='1')return;
-   const action=submitter.value||'save_draft';if(action==='submit'&&!confirm('Submit this research for administrator review? You will not be able to edit it again unless a revision is requested.'))return;
+   const action=submitter.value||'save_draft';if(action==='submit'&&!await RVUX.confirm({title:'Submit for review?',message:'Your paper will be locked while it is under review. You can edit it again only if a revision is requested.',confirmText:'Submit research'}))return;
    form.dataset.rvSubmitting='1';showErrors([]);RVUX.setBusy(form,true,submitter);
    try{
      const fd=RVUX.formData(form,submitter);fd.set('rv_ajax','1');

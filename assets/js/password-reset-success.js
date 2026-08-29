@@ -1,0 +1,1 @@
+(function(){'use strict';const node=document.getElementById('redirectCountdown');if(!node)return;let left=4;const render=()=>{node.textContent=String(left)};render();const timer=setInterval(()=>{left-=1;if(left<=0){clearInterval(timer);window.location.href='login.php';return}render()},1000)})();

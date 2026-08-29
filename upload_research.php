@@ -718,7 +718,7 @@ $currentPage = 'upload_research.php';
         color: var(--text-secondary) !important;
     }
     </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">
     🌓
@@ -757,7 +757,7 @@ $currentPage = 'upload_research.php';
                 <h3 class="text-2xl font-bold mb-6" style="color: var(--primary-color);">📤 Upload Research Paper</h3>
                 
                 <?php if ($success): ?>
-                <div class="alert alert-success mb-6">
+                <div class="alert alert-success mb-6" data-rv-toast="<?php echo htmlspecialchars($success_message, ENT_QUOTES, 'UTF-8'); ?>" data-rv-toast-type="success">
                     ✅ <?php echo $success_message; ?>
                 </div>
                 <?php endif; ?>

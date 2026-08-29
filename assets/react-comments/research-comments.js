@@ -20668,7 +20668,7 @@ function nD() {
     }
   }
   async function Fe(Ae) {
-    if (window.confirm("Delete this comment?")) {
+    if (await window.RVUX.confirm({ title: "Delete comment?", message: "This comment will be removed from the discussion.", confirmText: "Delete comment", tone: "danger" })) {
       Ue(Ae.id);
       try {
         const Oe = new FormData();

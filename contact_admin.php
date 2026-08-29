@@ -1,6 +1,7 @@
 <?php
-include 'includes/db.php';
-session_start();
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/db.php';
 
 // Fetch all administrators from database
 $admins = [];
@@ -654,7 +655,7 @@ body, html {
     }
 }
 </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 
 <div class="contact-container">

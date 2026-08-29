@@ -8,7 +8,10 @@ if (($role ?? '') !== 'admin') {
 }
 
 $currentPageFile = 'admin_research_access.php';
-rv_ensure_research_access_table($conn);
+if (!rv_ensure_research_access_table($conn)) {
+    http_response_code(503);
+    exit('Research access logging is not initialized. Run database/migrations/004_research_access_logs.sql during deployment.');
+}
 
 $search = trim((string)($_GET['search'] ?? ''));
 $dateFrom = trim((string)($_GET['from'] ?? ''));
@@ -56,7 +59,7 @@ if($top)while($row=$top->fetch_assoc())$topViewed[]=$row;
 [data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f8fafc;--muted:#94a3b8;--border:#334155}
 *{box-sizing:border-box}body{margin:0;font-family:Inter,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}.app-container{display:flex;min-height:100vh}.right-panel{flex:1;margin-left:18rem;padding:2rem;min-width:0}.title{font-size:2rem;font-weight:800;background:linear-gradient(135deg,#7c3aed,#fbbf24);-webkit-background-clip:text;color:transparent}.muted{color:var(--muted)}.card{background:var(--card);border:1px solid var(--border);border-radius:1rem;box-shadow:0 10px 30px rgba(15,23,42,.06)}.stat{padding:1.1rem}.stat strong{display:block;font-size:1.7rem;color:var(--primary)}.filter{padding:1rem;display:flex;gap:.75rem;flex-wrap:wrap}.input{flex:1;min-width:220px;padding:.75rem 1rem;border:1px solid var(--border);border-radius:.75rem;background:var(--card);color:var(--text)}.btn{padding:.75rem 1rem;border-radius:.75rem;border:0;background:linear-gradient(135deg,#7c3aed,#f59e0b);color:#fff;font-weight:700;cursor:pointer}.table-wrap{overflow:auto}.table{width:100%;border-collapse:collapse;font-size:.88rem}.table th,.table td{padding:.9rem 1rem;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}.table th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em}.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#7c3aed;font-weight:800}.badge{display:inline-block;padding:.25rem .55rem;border-radius:999px;background:rgba(124,58,237,.1);color:#7c3aed;font-size:.72rem;font-weight:700}.theme{position:fixed;right:1.25rem;bottom:1.25rem;width:3rem;height:3rem;border:0;border-radius:999px;background:linear-gradient(135deg,#7c3aed,#f59e0b);color:white;cursor:pointer;box-shadow:0 8px 24px rgba(124,58,237,.25)}@media(max-width:900px){.right-panel{margin-left:0;padding:5rem 1rem 1.5rem}}
 </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 <script>document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light');</script>
 <div class="app-container">

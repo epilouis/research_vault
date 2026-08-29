@@ -1,52 +1,89 @@
 <?php
-session_start();
+require_once 'includes/security.php';
+rv_start_session();
 require_once 'includes/db.php';
+require_once 'includes/password_reset.php';
 
-// Initialize variables
 $error = $success = '';
-$email = $_SESSION['reset_email_verified'] ?? null;
-$otp_verified = $_SESSION['otp_verified'] ?? false;
+$email = (string)($_SESSION['reset_email_verified'] ?? '');
 
-// Check if OTP was verified
-if (!$email || !$otp_verified) {
-    header("Location: forgot_password.php");
-    exit();
+if (!rv_password_reset_is_authorized($email)) {
+    rv_password_reset_clear_session();
+    header('Location: forgot_password.php?expired=1');
+    exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $new_password = $_POST['password'] ?? '';
-    $confirm_password = $_POST['confirm_password'] ?? '';
-    
-    // Validation
-    if (empty($new_password) || empty($confirm_password)) {
-        $error = "Please fill in all fields.";
-    } elseif (strlen($new_password) < 8) {
-        $error = "Password must be at least 8 characters long.";
-    } elseif ($new_password !== $confirm_password) {
-        $error = "Passwords do not match.";
+    $newPassword = (string)($_POST['password'] ?? '');
+    $confirmPassword = (string)($_POST['confirm_password'] ?? '');
+    $stage = 'password validation';
+
+    if (!rv_verify_csrf($_POST['csrf_token'] ?? null)) {
+        $error = 'Your session token expired. Refresh and try again.';
+    } elseif ($newPassword === '' || $confirmPassword === '') {
+        $error = 'Please fill in all fields.';
+    } elseif (strlen($newPassword) < 8) {
+        $error = 'Password must be at least 8 characters long.';
+    } elseif (strlen($newPassword) > 256) {
+        $error = 'Password is too long.';
+    } elseif (!preg_match('/[A-Za-z]/', $newPassword) || !preg_match('/\d/', $newPassword)) {
+        $error = 'Password must contain at least one letter and one number.';
+    } elseif ($newPassword !== $confirmPassword) {
+        $error = 'Passwords do not match.';
     } else {
-        // Hash the new password
-        $hashed_password = password_hash($new_password, PASSWORD_DEFAULT);
-        
-        // UPDATE: Change 'password' to 'password_hash' to match your database
-        $update_stmt = $conn->prepare("UPDATE users SET password_hash = ? WHERE email = ?");
-        
-        $update_stmt->bind_param("ss", $hashed_password, $email);
-        
-        if ($update_stmt->execute()) {
-            // Clear all OTPs for this email
-            $clear_otp = $conn->prepare("DELETE FROM password_reset_otps WHERE email = ?");
-            $clear_otp->bind_param("s", $email);
-            $clear_otp->execute();
-            
-            // Clear session
-            unset($_SESSION['reset_email']);
-            unset($_SESSION['reset_email_verified']);
-            unset($_SESSION['otp_verified']);
-            
-            $success = "Password has been reset successfully! You can now <a href='login.php' style='color: #FBBF24;'>login</a> with your new password.";
-        } else {
-            $error = "Failed to reset password. Please try again. Error: " . $conn->error;
+        $transactionStarted = false;
+        try {
+            if (!rv_schema_column_exists($conn, 'users', 'email') || !rv_schema_column_exists($conn, 'users', 'password_hash')) {
+                throw new RuntimeException('users table must contain email and password_hash columns for password recovery.');
+            }
+
+            $stage = 'password hashing';
+            $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
+            if (!is_string($hashedPassword) || $hashedPassword === '') {
+                throw new RuntimeException('Password hashing failed.');
+            }
+
+            $stage = 'password update transaction';
+            $conn->begin_transaction();
+            $transactionStarted = true;
+
+            $updateStmt = $conn->prepare('UPDATE users SET password_hash = ? WHERE email = ?');
+            if (!$updateStmt) throw new RuntimeException('Password update preparation failed: ' . $conn->error);
+            if (!$updateStmt->bind_param('ss', $hashedPassword, $email)) throw new RuntimeException('Password update binding failed: ' . $updateStmt->error);
+            if (!$updateStmt->execute()) throw new RuntimeException('Password update failed: ' . $updateStmt->error);
+            $updatedAccounts = $updateStmt->affected_rows;
+            $updateStmt->close();
+            if ($updatedAccounts !== 1) {
+                throw new RuntimeException('Password update did not update exactly one account.');
+            }
+
+            // Production OTP rows are one-use and are cleaned after reset.
+            // Local XAMPP may intentionally run without migration 013.
+            if (rv_password_reset_schema_ready($conn)) {
+                $stage = 'OTP cleanup';
+                $clearOtp = $conn->prepare('DELETE FROM password_reset_otps WHERE email = ?');
+                if (!$clearOtp) throw new RuntimeException('Password reset cleanup preparation failed: ' . $conn->error);
+                if (!$clearOtp->bind_param('s', $email)) throw new RuntimeException('Password reset cleanup binding failed: ' . $clearOtp->error);
+                if (!$clearOtp->execute()) throw new RuntimeException('Password reset cleanup failed: ' . $clearOtp->error);
+                $clearOtp->close();
+            }
+
+            $conn->commit();
+            $transactionStarted = false;
+            rv_password_reset_clear_session();
+            session_regenerate_id(true);
+            $_SESSION['password_reset_success'] = true;
+            header('Location: reset_success.php');
+            exit;
+        } catch (Throwable $e) {
+            if ($transactionStarted) {
+                $conn->rollback();
+            }
+            rv_auth_log_exception('password-reset-update-' . $stage, $e);
+            $detail = rv_auth_local_error_detail($stage, $e);
+            $error = $detail !== ''
+                ? 'Local password reset error — ' . $detail
+                : "We couldn't reset your password right now. Please try again later.";
         }
     }
 }
@@ -56,270 +93,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Reset Password - ResearchVault</title>
+    <title>Set New Password - ResearchVault</title>
     <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        body {
-            background: linear-gradient(135deg, #0F0F1F 0%, #1a1a2e 50%, #16213e 100%);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        }
-        
-        .glass-card {
-            background: rgba(255, 255, 255, 0.08);
-            backdrop-filter: blur(20px);
-            border-radius: 20px;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            padding: 40px;
-            max-width: 500px;
-            width: 100%;
-            box-shadow: 0 20px 40px rgba(139, 92, 246, 0.25);
-            transition: transform 0.3s ease;
-        }
-        
-        .glass-card:hover {
-            transform: translateY(-5px);
-        }
-        
-        .logo {
-            text-align: center;
-            margin-bottom: 30px;
-        }
-        
-        .logo h1 {
-            font-size: 36px;
-            font-weight: 900;
-            background: linear-gradient(135deg, #FBBF24, #8B5CF6);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 10px;
-        }
-        
-        .error-box {
-            background: rgba(239, 68, 68, 0.15);
-            border: 1px solid rgba(239, 68, 68, 0.3);
-            color: #FCA5A5;
-            padding: 15px;
-            border-radius: 10px;
-            margin-bottom: 20px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        
-        .success-box {
-            background: rgba(34, 197, 94, 0.15);
-            border: 1px solid rgba(34, 197, 94, 0.3);
-            color: #86EFAC;
-            padding: 15px;
-            border-radius: 10px;
-            margin-bottom: 20px;
-        }
-        
-        .form-group {
-            margin-bottom: 20px;
-        }
-        
-        .form-group label {
-            display: block;
-            color: rgba(255, 255, 255, 0.8);
-            margin-bottom: 8px;
-            font-weight: 500;
-        }
-        
-        .form-input {
-            width: 100%;
-            padding: 15px 20px;
-            border-radius: 12px;
-            border: 1px solid rgba(139, 92, 246, 0.3);
-            background: rgba(255, 255, 255, 0.08);
-            color: white;
-            font-size: 16px;
-            transition: all 0.3s ease;
-        }
-        
-        .form-input:focus {
-            outline: none;
-            border-color: #FBBF24;
-            box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.1);
-        }
-        
-        .btn {
-            width: 100%;
-            padding: 16px;
-            background: linear-gradient(135deg, #8B5CF6, #FBBF24);
-            color: white;
-            border: none;
-            border-radius: 12px;
-            font-size: 16px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-        }
-        
-        .btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 20px rgba(139, 92, 246, 0.3);
-        }
-        
-        .btn:active {
-            transform: translateY(0);
-        }
-        
-        .back-link {
-            text-align: center;
-            margin-top: 25px;
-            color: rgba(255, 255, 255, 0.7);
-        }
-        
-        .back-link a {
-            color: #FBBF24;
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-        }
-        
-        .back-link a:hover {
-            color: white;
-        }
-        
-        .password-strength {
-            background: rgba(255, 255, 255, 0.05);
-            padding: 15px;
-            border-radius: 10px;
-            margin: 20px 0;
-            color: rgba(255, 255, 255, 0.7);
-            font-size: 14px;
-        }
-        
-        .password-strength ul {
-            list-style: none;
-            padding-left: 0;
-            margin-top: 10px;
-        }
-        
-        .password-strength li {
-            margin-bottom: 5px;
-            padding-left: 20px;
-            position: relative;
-        }
-        
-        .password-strength li:before {
-            content: "•";
-            position: absolute;
-            left: 0;
-            color: #FBBF24;
-        }
-    </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+    <link rel="stylesheet" href="assets/css/password-reset-form.css?v=2">
+    <link rel="stylesheet" href="assets/css/rv-ux.css?v=2">
+    <script src="assets/js/rv-ux.js?v=2" defer></script>
+</head>
 <body>
-    <div class="glass-card">
-        <div class="logo">
-            <h1>ResearchVault</h1>
-            <p>Set New Password</p>
-        </div>
-        
-        <div style="text-align: center; margin-bottom: 20px; color: #E9D5FF;">
-            <i class="fas fa-user-check"></i>
-            Verified for: <?= htmlspecialchars($email) ?>
-        </div>
-        
+    <section class="reset-card">
+        <div class="reset-orb"></div>
+        <header class="reset-header">
+            <div class="reset-mark"><i class="fas fa-key"></i></div>
+            <p class="reset-eyebrow">Password recovery</p>
+            <h1>Create a new password</h1>
+            <p class="reset-subtitle">Choose a strong password you haven't used here before.</p>
+        </header>
+
+        <div class="verified-email"><i class="fas fa-shield-check"></i> Verified for: <?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?></div>
+
         <?php if (!empty($error)): ?>
-            <div class="error-box">
-                <i class="fas fa-exclamation-circle"></i>
-                <?= htmlspecialchars($error) ?>
+            <div class="error-box" role="alert"><i class="fas fa-exclamation-circle"></i><span><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></span></div>
+        <?php endif; ?>
+
+        <form method="POST" action="" id="resetPasswordForm" class="reset-form">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
+
+            <div class="form-group">
+                <label for="password"><i class="fas fa-lock"></i> New password</label>
+                <div class="password-wrap">
+                    <input type="password" id="password" name="password" required maxlength="256" minlength="8" class="form-input" autocomplete="new-password" placeholder="At least 8 characters">
+                    <button type="button" class="toggle-password" data-password-toggle="password" aria-label="Show password"><i class="fas fa-eye"></i></button>
+                </div>
             </div>
-        <?php endif; ?>
-        
-        <?php if (!empty($success)): ?>
-            <div class="success-box">
-                <i class="fas fa-check-circle"></i>
-                <?= $success ?>
+
+            <div class="form-group">
+                <label for="confirm_password"><i class="fas fa-lock"></i> Confirm password</label>
+                <div class="password-wrap">
+                    <input type="password" id="confirm_password" name="confirm_password" required maxlength="256" minlength="8" class="form-input" autocomplete="new-password" placeholder="Repeat your new password">
+                    <button type="button" class="toggle-password" data-password-toggle="confirm_password" aria-label="Show password"><i class="fas fa-eye"></i></button>
+                </div>
             </div>
-        <?php endif; ?>
-        
-        <?php if (empty($success)): ?>
-            <form method="POST" action="">
-                <div class="form-group">
-                    <label for="password">
-                        <i class="fas fa-lock"></i> New Password
-                    </label>
-                    <input type="password" id="password" name="password" required 
-                           placeholder="Enter new password (min. 8 characters)" 
-                           class="form-input">
+
+            <div class="strength-panel" aria-live="polite">
+                <div class="strength-meter"><div class="strength-fill" id="strengthFill"></div></div>
+                <div class="requirements">
+                    <div class="requirement" id="reqLength"><i class="far fa-circle"></i><span>At least 8 characters</span></div>
+                    <div class="requirement" id="reqLetter"><i class="far fa-circle"></i><span>Contains a letter</span></div>
+                    <div class="requirement" id="reqNumber"><i class="far fa-circle"></i><span>Contains a number</span></div>
+                    <div class="requirement" id="reqMatch"><i class="far fa-circle"></i><span>Passwords match</span></div>
                 </div>
-                
-                <div class="form-group">
-                    <label for="confirm_password">
-                        <i class="fas fa-lock"></i> Confirm Password
-                    </label>
-                    <input type="password" id="confirm_password" name="confirm_password" required 
-                           placeholder="Confirm your new password" 
-                           class="form-input">
-                </div>
-                
-                <div class="password-strength">
-                    <p><strong>Password Requirements:</strong></p>
-                    <ul>
-                        <li>At least 8 characters long</li>
-                        <li>Use letters and numbers</li>
-                        <li>Avoid common passwords</li>
-                    </ul>
-                </div>
-                
-                <button type="submit" class="btn">
-                    <i class="fas fa-key"></i> Reset Password
-                </button>
-            </form>
-        <?php endif; ?>
-        
-        <div class="back-link">
-            <a href="login.php">
-                <i class="fas fa-arrow-left"></i> Back to Login
-            </a>
-        </div>
-    </div>
-    
-    <script>
-        // Password validation
-        const password = document.getElementById('password');
-        const confirmPassword = document.getElementById('confirm_password');
-        
-        function validatePassword() {
-            if (password.value !== confirmPassword.value) {
-                confirmPassword.setCustomValidity("Passwords don't match");
-            } else {
-                confirmPassword.setCustomValidity('');
-            }
-        }
-        
-        password.onchange = validatePassword;
-        confirmPassword.onkeyup = validatePassword;
-        
-        // Show password strength (optional)
-        password.addEventListener('input', function() {
-            const strength = checkPasswordStrength(this.value);
-            // You can add visual feedback here
-        });
-        
-        function checkPasswordStrength(password) {
-            let strength = 0;
-            if (password.length >= 8) strength++;
-            if (/[A-Z]/.test(password)) strength++;
-            if (/[0-9]/.test(password)) strength++;
-            if (/[^A-Za-z0-9]/.test(password)) strength++;
-            return strength;
-        }
-    </script>
+            </div>
+
+            <button type="submit" class="reset-button" id="resetButton">
+                <span class="button-label"><i class="fas fa-wand-magic-sparkles"></i> Reset Password</span>
+                <span class="button-loader" aria-hidden="true"></span>
+            </button>
+        </form>
+
+        <div class="back-link"><a href="login.php"><i class="fas fa-arrow-left"></i> Back to login</a></div>
+    </section>
+    <script src="assets/js/password-reset-form.js?v=2" defer></script>
 </body>
 </html>

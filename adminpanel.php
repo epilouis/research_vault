@@ -546,7 +546,7 @@ $currentPage = 'adminpanel.php';
         color: var(--text-primary) !important;
     }
     </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">
     🌓
@@ -650,7 +650,7 @@ $currentPage = 'adminpanel.php';
                                                 📥 Download
                                             </a>
                                             <?php endif; ?>
-                                            <form method="POST" action="adminpanel.php" class="inline" onsubmit="return confirm('Are you sure you want to delete this research?')">
+                                            <form method="POST" action="adminpanel.php" class="inline" data-rv-confirm="Delete this research permanently? This cannot be undone." data-rv-confirm-title="Delete research?" data-rv-confirm-ok="Delete research" data-rv-confirm-tone="danger">
                                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                                 <input type="hidden" name="research_id" value="<?php echo (int)$row['id']; ?>">
                                                 <button type="submit" name="delete_research" value="1"

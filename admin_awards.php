@@ -37,8 +37,8 @@ if ($awardsResult) $awards = $awardsResult->fetch_all(MYSQLI_ASSOC);
 <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
 <link rel="stylesheet" href="assets/css/all-researches.css?v=7">
 <link rel="stylesheet" href="assets/css/awards.css?v=2">
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1">
-<script src="assets/js/rv-ux.js?v=1" defer></script>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2">
+<script src="assets/js/rv-ux.js?v=2" defer></script>
 <script src="assets/js/award-photo-cropper.js?v=1" defer></script>
 </head>
 <body>
@@ -165,7 +165,7 @@ if ($awardsResult) $awards = $awardsResult->fetch_all(MYSQLI_ASSOC);
    const form=event.target.closest('.js-award-api-form');
    if(!form) return;
    event.preventDefault();
-   if(form.dataset.confirm && !window.confirm(form.dataset.confirm)) return;
+   if(form.dataset.confirm && !await window.RVUX.confirm({title:'Confirm award action',message:form.dataset.confirm,confirmText:'Continue',tone:/remove|delete/i.test(form.dataset.confirm)?'danger':'default'})) return;
    const submitter=event.submitter;
    window.RVUX?.setBusy(form,true,submitter);
    window.RVUX?.progress(true);

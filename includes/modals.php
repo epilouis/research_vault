@@ -67,7 +67,7 @@
                     <tr>
                         <td><?= htmlspecialchars($row['title']); ?></td>
                         <td>
-                            <a href="actions/delete_research.php?id=<?= $row['id']; ?>" onclick="return confirm('Delete this?')" class="text-red-500">🗑️ Delete</a>
+                            <a href="actions/delete_research.php?id=<?= $row['id']; ?>" data-rv-confirm="Delete this research permanently?" data-rv-confirm-title="Delete research?" data-rv-confirm-ok="Delete research" data-rv-confirm-tone="danger" class="text-red-500">🗑️ Delete</a>
                         </td>
                     </tr>
                     <?php endwhile; ?>

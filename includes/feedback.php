@@ -1,5 +1,21 @@
 <?php
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/schema.php';
+
+
+function rv_feedback_votes_ready(): bool {
+    global $conn;
+    static $ready = null;
+    if ($ready !== null) return $ready;
+    $ready = rv_schema_table_exists($conn, 'review_helpful_votes');
+    if ($ready) {
+        foreach (['id','review_id','user_id','created_at'] as $column) {
+            if (!rv_schema_column_exists($conn, 'review_helpful_votes', $column)) { $ready = false; break; }
+        }
+    }
+    if (!$ready) rv_schema_report_missing('feedback helpful votes', 'database/migrations/015_feedback_helpful_votes.sql');
+    return $ready;
+}
 
 /**
  * Check if user has already submitted a review
@@ -119,7 +135,10 @@ function get_website_stats() {
  */
 function get_all_reviews($filters = []) {
     global $conn;
-    $sql = "SELECT r.*, u.first_name, u.last_name, u.email 
+    $helpfulExpr = rv_feedback_votes_ready()
+        ? "(SELECT COUNT(*) FROM review_helpful_votes hv WHERE hv.review_id = r.id)"
+        : "0";
+    $sql = "SELECT r.*, u.first_name, u.last_name, u.email, {$helpfulExpr} AS helpful_count
             FROM website_reviews r
             JOIN users u ON r.user_id = u.id
             WHERE 1=1";
@@ -152,7 +171,7 @@ function get_all_reviews($filters = []) {
     switch ($sort) {
         case 'highest': $sql .= " ORDER BY r.overall_rating DESC"; break;
         case 'lowest': $sql .= " ORDER BY r.overall_rating ASC"; break;
-        case 'helpful': $sql .= " ORDER BY r.helpful_count DESC"; break;
+        case 'helpful': $sql .= " ORDER BY helpful_count DESC, r.created_at DESC"; break;
         default: $sql .= " ORDER BY r.created_at DESC";
     }
 
@@ -169,27 +188,27 @@ function get_all_reviews($filters = []) {
  */
 function mark_review_helpful($review_id, $user_id) {
     global $conn;
-    // Check if already voted
+    if (!rv_feedback_votes_ready()) {
+        return ['success' => false, 'message' => 'Helpful voting is temporarily unavailable.'];
+    }
     $check = $conn->prepare("SELECT id FROM review_helpful_votes WHERE review_id = ? AND user_id = ?");
     $check->bind_param("ii", $review_id, $user_id);
     $check->execute();
     if ($check->get_result()->num_rows > 0) {
+        $check->close();
         return ['success' => false, 'message' => 'You already marked this as helpful.'];
     }
-    // Insert vote and increment helpful count
-    $conn->begin_transaction();
+    $check->close();
     try {
         $insert = $conn->prepare("INSERT INTO review_helpful_votes (review_id, user_id) VALUES (?, ?)");
         $insert->bind_param("ii", $review_id, $user_id);
         $insert->execute();
-        $update = $conn->prepare("UPDATE website_reviews SET helpful_count = helpful_count + 1 WHERE id = ?");
-        $update->bind_param("i", $review_id);
-        $update->execute();
-        $conn->commit();
+        $insert->close();
         return ['success' => true, 'message' => 'Marked as helpful!'];
-    } catch (Exception $e) {
-        $conn->rollback();
-        return ['success' => false, 'message' => 'Error: ' . $e->getMessage()];
+    } catch (mysqli_sql_exception $e) {
+        if ((int)$e->getCode() === 1062) return ['success' => false, 'message' => 'You already marked this as helpful.'];
+        error_log('ResearchVault helpful vote failed: ' . $e->getMessage());
+        return ['success' => false, 'message' => 'Could not save that vote right now.'];
     }
 }
 

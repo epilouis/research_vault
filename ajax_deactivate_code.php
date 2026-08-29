@@ -1,5 +1,6 @@
 <?php
-session_start();
+require_once 'includes/security.php';
+rv_start_session();
 require_once 'includes/db.php'; // Your database connection file
 
 header('Content-Type: application/json');
@@ -11,6 +12,7 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    rv_require_csrf();
     $codeId = isset($_POST['code_id']) ? intval($_POST['code_id']) : 0;
     
     if ($codeId <= 0) {

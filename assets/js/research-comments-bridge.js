@@ -193,7 +193,7 @@
     const deleteButton = event.target.closest('.rv-bridge-delete');
     if (deleteButton) {
       event.preventDefault();
-      if (!window.confirm('Delete this comment?')) return;
+      if (!(await window.RVUX.confirm({title:'Delete comment?',message:'This comment will be removed from the discussion.',confirmText:'Delete comment',tone:'danger'}))) return;
       const id = Number(deleteButton.dataset.commentId || 0);
       try {
         const data = await apiPost({ action: 'delete', csrf_token: config.csrf, comment_id: id });

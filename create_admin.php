@@ -13,7 +13,9 @@ $pageTitle = 'Create Admin';
 $errors = [];
 $success = false;
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !rv_verify_csrf($_POST['csrf_token'] ?? null)) {
+    $errors[] = 'Your session token expired. Refresh and try again.';
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $first_name = trim($_POST['first_name'] ?? '');
     $middle_name = trim($_POST['middle_name'] ?? '');
     $last_name = trim($_POST['last_name'] ?? '');
@@ -43,8 +45,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $check->close();
     }
     
-    if (empty($password) || strlen($password) < 6) {
-        $errors[] = 'Password must be at least 6 characters';
+    if (empty($password) || strlen($password) < 8 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/\d/', $password)) {
+        $errors[] = 'Password must be at least 8 characters and contain letters and numbers';
     }
     
     if (empty($errors)) {
@@ -75,7 +77,8 @@ $stmt->bind_param(
             // Clear form
             $_POST = array();
         } else {
-            $errors[] = 'Database error: ' . $stmt->error;
+            error_log('Admin account creation failed: ' . $stmt->error);
+            $errors[] = 'The admin account could not be created right now.';
         }
         $stmt->close();
     }
@@ -581,7 +584,7 @@ $currentPage = 'create_admin.php';
         color: var(--text-secondary) !important;
     }
     </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">
     🌓
@@ -635,6 +638,7 @@ $currentPage = 'create_admin.php';
             <?php endif; ?>
             
             <form method="POST" class="space-y-6">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div class="form-group">
                         <label class="form-label">
@@ -683,8 +687,8 @@ $currentPage = 'create_admin.php';
                         <span>Password *</span>
                     </label>
                     <input type="password" name="password" class="form-input" 
-                           placeholder="Enter password" minlength="6" required>
-                    <p class="text-xs mt-1">Minimum 6 characters</p>
+                           placeholder="Enter password" minlength="8" maxlength="256" required>
+                    <p class="text-xs mt-1">At least 8 characters with letters and numbers</p>
                 </div>
                 
                 <button type="submit" class="submit-btn">

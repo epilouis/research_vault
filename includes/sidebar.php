@@ -14,6 +14,10 @@ function rv_sidebar_active(array $pages, string $current): string {
     return in_array($current, $pages, true) ? ' active' : '';
 }
 ?>
+<link rel="stylesheet" href="assets/css/rv-design-system.css?v=2">
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2">
+<script src="assets/js/rv-design-system.js?v=2" defer></script>
+<script src="assets/js/rv-ux.js?v=2" defer></script>
 <style id="rv-shared-sidebar-styles">
 /* ResearchVault shared navigation: this intentionally overrides per-page legacy sidebar CSS. */
 #sidebar.rv-shared-sidebar {

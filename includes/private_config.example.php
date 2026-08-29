@@ -9,6 +9,9 @@ return [
         'name' => 'YOUR_DB_NAME',
     ],
     'app' => [
+        // Set to 'production' on the live hosting provider. This forces all
+        // production rate limits even when the provider uses private proxy IPs.
+        'environment' => 'production',
         'verification_secret' => 'GENERATE_A_LONG_RANDOM_SECRET',
     ],
     'ai' => [
@@ -23,6 +26,7 @@ return [
     'smtp' => [
         'host' => 'smtp.gmail.com',
         'port' => 587,
+        'encryption' => 'tls',
         'username' => 'YOUR_SMTP_EMAIL',
         'password' => 'YOUR_SMTP_APP_PASSWORD',
         'from_email' => 'YOUR_SMTP_EMAIL',

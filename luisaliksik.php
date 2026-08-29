@@ -129,8 +129,8 @@ foreach ($yearGroups as $entries) $totalVisible += count($entries);
 <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
 <link rel="stylesheet" href="assets/css/all-researches.css?v=7">
 <link rel="stylesheet" href="assets/css/awards.css?v=4">
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1">
-<script src="assets/js/rv-ux.js?v=1" defer></script>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2">
+<script src="assets/js/rv-ux.js?v=2" defer></script>
 </head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">🌓</button>

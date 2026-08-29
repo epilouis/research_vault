@@ -95,7 +95,7 @@ body{overflow-x:hidden}.app-container{display:flex;min-height:100vh}.right-panel
 @media(max-width:900px){.right-panel{margin-left:0;padding-top:4.5rem}}
 @media(max-width:620px){.analytics-grid,.category-grid{grid-template-columns:1fr}.main-heading{font-size:1.65rem}.filter-row form>*{width:100%}.control{width:100%}.right-panel{padding-left:.85rem;padding-right:.85rem}.table-headline{align-items:flex-start;flex-direction:column}}
 </style>
-<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=2"><script src="assets/js/rv-ux.js?v=2" defer></script></head>
 <body>
 <button id="themeToggle" type="button" aria-label="Toggle theme">🌙</button>
 <div class="app-container">
@@ -220,7 +220,7 @@ body{overflow-x:hidden}.app-container{display:flex;min-height:100vh}.right-panel
  document.addEventListener('submit',async function(e){
    const filter=e.target.closest('form[data-rv-feedback-filter]');
    if(filter){e.preventDefault();const u=new URL('admin_feedback.php',location.href);new FormData(filter).forEach((v,k)=>{v=String(v).trim();if(v)u.searchParams.set(k,v)});try{await load(u.toString(),{},true)}catch(err){if(err.name!=='AbortError')RVUX.toast('Could not refresh feedback filters.','error')}return;}
-   const del=e.target.closest('form[data-rv-feedback-delete]');if(!del)return;e.preventDefault();if(!confirm('Delete this review?'))return;const btn=e.submitter||del.querySelector('button[type="submit"]');RVUX.setBusy(del,true,btn);try{await load(del.action,{method:'POST',body:RVUX.formData(del,btn)},false);RVUX.toast('Review deleted.','success')}catch(err){RVUX.toast('Could not delete the review.','error')}finally{RVUX.setBusy(del,false,btn)}
+   const del=e.target.closest('form[data-rv-feedback-delete]');if(!del)return;e.preventDefault();if(!await RVUX.confirm({title:'Delete review?',message:'This review will be permanently removed.',confirmText:'Delete review',tone:'danger'}))return;const btn=e.submitter||del.querySelector('button[type="submit"]');RVUX.setBusy(del,true,btn);try{await load(del.action,{method:'POST',body:RVUX.formData(del,btn)},false);RVUX.toast('Review deleted.','success')}catch(err){RVUX.toast('Could not delete the review.','error')}finally{RVUX.setBusy(del,false,btn)}
  });
  document.addEventListener('change',function(e){const form=e.target.closest('form[data-rv-feedback-filter]');if(form&&e.target.matches('select'))form.requestSubmit();});
  document.addEventListener('input',function(e){const form=e.target.closest('form[data-rv-feedback-filter]');if(!form||!e.target.matches('input[name="search"]'))return;clearTimeout(timer);timer=setTimeout(()=>form.requestSubmit(),420);});

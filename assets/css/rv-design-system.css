@@ -1,0 +1,231 @@
+/* ResearchVault unified authenticated-panel design system.
+   Canonical source: Dashboard + All Researches visual language. */
+:root {
+  --rv-purple:#7C3AED;
+  --rv-purple-2:#8B5CF6;
+  --rv-purple-light:#A78BFA;
+  --rv-yellow:#FBBF24;
+  --rv-gold:#F59E0B;
+  --rv-danger:#EF4444;
+  --rv-success:#10B981;
+  --rv-info:#3B82F6;
+  --rv-bg:#FAFAFA;
+  --rv-surface:#FFFFFF;
+  --rv-surface-2:#F8FAFC;
+  --rv-hover:#F3F4F6;
+  --rv-text:#1F2937;
+  --rv-muted:#6B7280;
+  --rv-border:#E5E7EB;
+  --rv-shadow-color:rgba(0,0,0,.10);
+  --rv-shadow-sm:0 4px 12px var(--rv-shadow-color);
+  --rv-shadow-md:0 8px 24px var(--rv-shadow-color);
+  --rv-shadow-lg:0 18px 50px rgba(15,23,42,.14);
+  --rv-radius:12px;
+  --rv-radius-lg:16px;
+  --rv-radius-xl:20px;
+  --rv-sidebar-width:18rem;
+  --rv-motion-fast:160ms;
+  --rv-motion-normal:280ms;
+  --rv-motion-slow:500ms;
+  --rv-ease-standard:cubic-bezier(.2,.8,.2,1);
+  --rv-ease-emphasized:cubic-bezier(.16,1,.3,1);
+  color-scheme:light;
+
+  /* Legacy aliases used across Dashboard / All Researches / Research pages. */
+  --primary-purple:#7C3AED;
+  --secondary-purple:#8B5CF6;
+  --light-purple:#A78BFA;
+  --accent-yellow:#FBBF24;
+  --secondary-yellow:#F59E0B;
+  --dark-bg:#0F172A;
+  --card-bg-light:#FFFFFF;
+  --card-bg-dark:#1E293B;
+  --text-light:#1F2937;
+  --text-dark:#F8FAFC;
+  --sidebar-bg-light:#7C3AED;
+  --sidebar-bg-dark:#1E293B;
+  --hover-light:#F3F4F6;
+  --hover-dark:#334155;
+  --border-light:#E5E7EB;
+  --border-dark:#374151;
+  --primary-color:var(--rv-purple);
+  --secondary-color:var(--rv-purple-2);
+  --accent-color:var(--rv-yellow);
+  --bg-color:var(--rv-bg);
+  --card-bg:var(--rv-surface);
+  --text-primary:var(--rv-text);
+  --text-secondary:var(--rv-muted);
+  --hover-color:var(--rv-hover);
+  --border-color:var(--rv-border);
+  --shadow-color:var(--rv-shadow-color);
+
+  /* Submission workflow aliases. */
+  --rv-purple2:var(--rv-purple-2);
+  --rv-card:var(--rv-surface);
+  --rv-soft:#F5F3FF;
+  --rv-warning:#D97706;
+}
+
+html[data-theme="dark"] {
+  --rv-bg:#0F172A;
+  --rv-surface:#1E293B;
+  --rv-surface-2:#172033;
+  --rv-hover:#334155;
+  --rv-text:#F8FAFC;
+  --rv-muted:#CBD5E1;
+  --rv-border:#374151;
+  --rv-shadow-color:rgba(0,0,0,.30);
+  --rv-shadow-sm:0 4px 12px rgba(0,0,0,.24);
+  --rv-shadow-md:0 8px 24px rgba(0,0,0,.30);
+  --rv-shadow-lg:0 20px 55px rgba(0,0,0,.38);
+  --primary-color:var(--rv-purple-light);
+  --accent-color:var(--rv-gold);
+  --bg-color:var(--rv-bg);
+  --card-bg:var(--rv-surface);
+  --text-primary:var(--rv-text);
+  --text-secondary:var(--rv-muted);
+  --hover-color:var(--rv-hover);
+  --border-color:var(--rv-border);
+  --shadow-color:var(--rv-shadow-color);
+  --rv-card:var(--rv-surface);
+  --rv-soft:#25213A;
+  --rv-danger:#F87171;
+  --rv-success:#34D399;
+  --rv-warning:#FBBF24;
+  color-scheme:dark;
+}
+
+/* Map the newer UX pages back to the same ResearchVault tokens. */
+:root,
+html[data-theme="light"] {
+  --ab-bg:var(--rv-bg);--ab-surface:var(--rv-surface);--ab-surface-2:var(--rv-surface-2);--ab-text:var(--rv-text);--ab-muted:var(--rv-muted);--ab-line:var(--rv-border);--ab-purple:var(--rv-purple);--ab-purple-2:var(--rv-purple-2);--ab-purple-soft:rgba(124,58,237,.10);--ab-gold:var(--rv-gold);--ab-gold-soft:rgba(251,191,36,.14);--ab-shadow:var(--rv-shadow-lg);
+  --tp-bg:var(--rv-bg);--tp-surface:var(--rv-surface);--tp-surface-2:var(--rv-surface-2);--tp-surface-3:#EEF2FF;--tp-text:var(--rv-text);--tp-muted:var(--rv-muted);--tp-line:var(--rv-border);--tp-purple:var(--rv-purple);--tp-purple-2:var(--rv-purple-2);--tp-purple-soft:rgba(124,58,237,.10);--tp-gold:var(--rv-gold);--tp-gold-soft:rgba(251,191,36,.14);--tp-shadow:var(--rv-shadow-md);--tp-shadow-lg:var(--rv-shadow-lg);--tp-radius:var(--rv-radius-lg);
+  --ep-bg:var(--rv-bg);--ep-surface:var(--rv-surface);--ep-surface-2:var(--rv-surface-2);--ep-text:var(--rv-text);--ep-muted:var(--rv-muted);--ep-line:var(--rv-border);--ep-purple:var(--rv-purple);--ep-purple-2:var(--rv-purple-2);--ep-purple-soft:rgba(124,58,237,.10);--ep-gold:var(--rv-gold);--ep-gold-soft:rgba(251,191,36,.14);--ep-shadow:var(--rv-shadow-lg);
+}
+html[data-theme="dark"] {
+  --ab-bg:var(--rv-bg);--ab-surface:var(--rv-surface);--ab-surface-2:var(--rv-surface-2);--ab-text:var(--rv-text);--ab-muted:var(--rv-muted);--ab-line:var(--rv-border);--ab-purple:var(--rv-purple-light);--ab-purple-2:var(--rv-purple-2);--ab-purple-soft:rgba(139,92,246,.16);--ab-gold:var(--rv-yellow);--ab-gold-soft:rgba(251,191,36,.13);--ab-shadow:var(--rv-shadow-lg);
+  --tp-bg:var(--rv-bg);--tp-surface:var(--rv-surface);--tp-surface-2:var(--rv-surface-2);--tp-surface-3:#202B43;--tp-text:var(--rv-text);--tp-muted:var(--rv-muted);--tp-line:var(--rv-border);--tp-purple:var(--rv-purple-light);--tp-purple-2:var(--rv-purple-2);--tp-purple-soft:rgba(139,92,246,.16);--tp-gold:var(--rv-yellow);--tp-gold-soft:rgba(251,191,36,.13);--tp-shadow:var(--rv-shadow-md);--tp-shadow-lg:var(--rv-shadow-lg);
+  --ep-bg:var(--rv-bg);--ep-surface:var(--rv-surface);--ep-surface-2:var(--rv-surface-2);--ep-text:var(--rv-text);--ep-muted:var(--rv-muted);--ep-line:var(--rv-border);--ep-purple:var(--rv-purple-light);--ep-purple-2:var(--rv-purple-2);--ep-purple-soft:rgba(139,92,246,.16);--ep-gold:var(--rv-yellow);--ep-gold-soft:rgba(251,191,36,.13);--ep-shadow:var(--rv-shadow-lg);
+}
+
+/* AI page aliases: no separate purple/background universe. */
+.rv-ai-page {
+  --rv-ai-bg:var(--rv-bg)!important;
+  --rv-ai-surface:var(--rv-surface)!important;
+  --rv-ai-surface-soft:var(--rv-surface-2)!important;
+  --rv-ai-field:var(--rv-surface)!important;
+  --rv-ai-border:var(--rv-border)!important;
+  --rv-ai-text:var(--rv-text)!important;
+  --rv-ai-muted:var(--rv-muted)!important;
+  --rv-ai-placeholder:#94A3B8!important;
+  --rv-ai-purple:var(--primary-color)!important;
+  --rv-ai-purple-hover:var(--rv-purple-2)!important;
+  --rv-ai-ring:rgba(139,92,246,.22)!important;
+}
+
+html,body{background:var(--rv-bg);color:var(--rv-text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+body{transition:background-color .18s ease,color .18s ease}
+.app-container{min-height:100vh;background:var(--rv-bg)}
+.right-panel{background:var(--rv-bg)!important;color:var(--rv-text);min-height:100vh}
+
+/* One canonical surface treatment for authenticated panels. */
+:where(.glass-card,.card,.rv-card,.section-card,.analytics-card,.teacher-card,.research-card,.app-panel-card){
+  border-color:var(--rv-border)!important;
+  box-shadow:var(--rv-shadow-sm);
+}
+:where(.glass-card,.card,.rv-card,.section-card,.analytics-card,.teacher-card,.research-card){
+  background:var(--rv-surface)!important;
+  color:var(--rv-text);
+  border-radius:var(--rv-radius)!important;
+}
+:where(.glass-card,.card,.rv-card,.section-card,.analytics-card,.teacher-card,.research-card):hover{
+  border-color:color-mix(in srgb,var(--primary-color) 52%,var(--rv-border))!important;
+}
+
+/* Normalize form controls across admin/student panels. */
+:where(.right-panel input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),.right-panel select,.right-panel textarea,.form-input,.rv-field input,.rv-field select,.rv-field textarea){
+  border-color:var(--rv-border)!important;
+  background-color:var(--rv-surface)!important;
+  color:var(--rv-text)!important;
+  border-radius:var(--rv-radius)!important;
+}
+:where(.right-panel input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),.right-panel select,.right-panel textarea,.form-input,.rv-field input,.rv-field select,.rv-field textarea):focus{
+  border-color:var(--primary-color)!important;
+  box-shadow:0 0 0 3px rgba(124,58,237,.14)!important;
+  outline:none!important;
+}
+:where(.right-panel input,.right-panel textarea)::placeholder{color:var(--rv-muted)!important;opacity:.72}
+
+/* Shared heading language used by Dashboard / All Researches. */
+:where(.main-heading,.rv-title,.about-page-title,.tp-section-title,.ep-topbar h1){
+  letter-spacing:-.035em;
+}
+:where(.main-heading,.rv-title){
+  background:linear-gradient(135deg,var(--rv-purple),var(--rv-gold));
+  -webkit-background-clip:text;background-clip:text;color:transparent!important;
+}
+
+/* Core primary buttons share the same purple -> gold identity. */
+:where(.btn-primary,.primary-btn,.about-btn-primary,.ep-btn-primary,.tp-button-primary,.rv-btn.primary,.btn-action.primary){
+  background:linear-gradient(135deg,var(--rv-purple),var(--rv-gold))!important;
+  color:#fff!important;
+  border-color:transparent!important;
+  box-shadow:0 7px 18px rgba(124,58,237,.20);
+}
+:where(.btn-primary,.primary-btn,.about-btn-primary,.ep-btn-primary,.tp-button-primary,.rv-btn.primary,.btn-action.primary):hover{filter:brightness(1.05);transform:translateY(-1px)}
+
+/* Keep semantic colors semantic; the product identity stays purple/yellow. */
+:where(.text-gray-600,.text-gray-500,.text-gray-400,.muted){color:var(--rv-muted)!important}
+
+/* There must be exactly one visible theme control on panel pages. */
+#themeToggle,
+.about-theme-toggle,#aboutThemeToggle,
+.teacher-theme-toggle,#teacherThemeToggle,
+.ep-theme-toggle,#editThemeToggle,
+button.theme-toggle:not(#rv-global-theme-toggle),
+.tp-theme-toggle,#rv-theme-toggle,.rv-theme-toggle{display:none!important}
+#rv-global-theme-toggle{
+  position:fixed;right:1.5rem;bottom:1.5rem;z-index:1250;
+  width:50px;height:50px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;cursor:pointer;color:#fff;
+  background:linear-gradient(135deg,var(--rv-purple),var(--rv-yellow));
+  box-shadow:0 4px 15px rgba(124,58,237,.30);
+  transition:transform .25s ease,box-shadow .25s ease,filter .25s ease;
+}
+#rv-global-theme-toggle:hover{transform:scale(1.08) rotate(12deg);box-shadow:0 6px 20px rgba(251,191,36,.38);filter:brightness(1.04)}
+#rv-global-theme-toggle:focus-visible{outline:3px solid var(--rv-yellow);outline-offset:3px}
+#rv-global-theme-toggle svg{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+/* Newer pages: retain their layouts, but remove their separate visual universes. */
+.about-main,.ep-main{background:var(--rv-bg)!important}
+.about-hero,.ep-profile-hero,.tp-hero{border-color:var(--rv-border)!important;box-shadow:var(--rv-shadow-md)!important}
+.about-jump,.ep-action-bar,.tp-filter-panel{border-color:var(--rv-border)!important}
+.about-mentor-card,.about-highlight-mentor-card,.about-person-card,.about-purpose-card,.tp-paper,.tp-stat,.ep-card{border-color:var(--rv-border)!important}
+.about-highlight-mentor-card,.about-purpose-card,.about-person-card,.tp-paper,.tp-stat,.ep-card{box-shadow:var(--rv-shadow-sm)!important}
+
+/* Mobile geometry matches the shared sidebar breakpoint. */
+@media(max-width:900px){
+  #rv-global-theme-toggle{right:1rem;bottom:1rem;width:46px;height:46px}
+  .right-panel{padding-left:1rem!important;padding-right:1rem!important}
+}
+@media(prefers-reduced-motion:reduce){#rv-global-theme-toggle{transition:none!important}}
+
+/* Geometry lock: modern UX pages use the same panel language as Dashboard/All Researches. */
+:where(
+  .about-hero,.about-jump,.about-purpose-card,.about-mentor-intro,.about-highlight-mentor-card,
+  .about-person-card,.about-creator,.about-stack-grid article,.about-viewer,
+  .tp-hero,.tp-stat,.tp-filter-panel,.tp-paper,.tp-empty,
+  .ep-profile-hero,.ep-card,.ep-action-bar,.ep-alert,.ep-readonly,.ep-upload-zone
+){border-radius:var(--rv-radius)!important}
+:where(.about-btn,.tp-button,.tp-contact-link,.tp-contact-copy,.tp-page,.ep-btn,.ep-password-toggle){border-radius:10px!important}
+:where(.about-pill,.about-role-badge,.tp-chip,.tp-badge,.ep-profile-chips span){border-radius:999px!important}
+:where(.about-hero,.tp-hero,.ep-profile-hero){box-shadow:var(--rv-shadow-sm)!important}
+:where(.about-purpose-card,.about-highlight-mentor-card,.about-person-card,.about-stack-grid article,.tp-stat,.tp-paper,.ep-card){box-shadow:var(--rv-shadow-sm)!important}
+
+
+/* Shared interaction feel: fast, restrained, and consistent. */
+:where(button,.btn,.rv-btn,.btn-action,.primary-btn,.secondary-btn,.submit-btn,a.load-btn){
+  transition:transform var(--rv-motion-fast) var(--rv-ease-standard),box-shadow var(--rv-motion-fast) var(--rv-ease-standard),filter var(--rv-motion-fast) var(--rv-ease-standard),background-color var(--rv-motion-fast) var(--rv-ease-standard),border-color var(--rv-motion-fast) var(--rv-ease-standard),color var(--rv-motion-fast) var(--rv-ease-standard);
+}
+:where(button,.btn,.rv-btn,.btn-action,.primary-btn,.secondary-btn,.submit-btn):not(:disabled):active{transform:translateY(1px) scale(.985)}
+@media(prefers-reduced-motion:reduce){:root{--rv-motion-fast:1ms;--rv-motion-normal:1ms;--rv-motion-slow:1ms}}

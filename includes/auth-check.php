@@ -20,8 +20,12 @@ if (!$user) {
     header('Location: login.php');
     exit();
 }
-$role = $user['role'];
-$name = $_SESSION['name'];
+$role = (string)($user['role'] ?? 'student');
+if (!in_array($role, ['student', 'admin'], true)) {
+    $role = 'student';
+}
+$_SESSION['role'] = $role;
+$name = (string)($_SESSION['name'] ?? $user['email'] ?? 'Research Vault user');
 $uploads_dir = 'uploads/';
 $current_pfp = !empty($user['profile_pic']) && file_exists($uploads_dir . $user['profile_pic'])
     ? $uploads_dir . $user['profile_pic']
