@@ -1,6 +1,8 @@
 <?php
 require_once 'includes/auth-check.php';
 require_once 'includes/functions.php';
+require_once 'includes/research_dedup.php';
+require_once 'includes/ai.php';
 
 if ($role !== 'admin') {
     header('Location: dashboard.php');
@@ -10,8 +12,12 @@ if ($role !== 'admin') {
 $pageTitle = 'Upload Research';
 
 // Get current user info from session
-$user_id = $_SESSION['user_id'];
-$user = $conn->query("SELECT * FROM users WHERE id = $user_id")->fetch_assoc();
+$user_id = (int)$_SESSION['user_id'];
+$userStmt = $conn->prepare("SELECT role, email, first_name, middle_name, last_name, profile_pic FROM users WHERE id = ? LIMIT 1");
+$userStmt->bind_param('i', $user_id);
+$userStmt->execute();
+$user = $userStmt->get_result()->fetch_assoc();
+$userStmt->close();
 
 // Check if user exists
 if ($user) {
@@ -43,6 +49,10 @@ $success = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['title']) && isset($_FILES['pdf'])) {
     $errors = [];
+
+    if (!rv_verify_csrf($_POST['csrf_token'] ?? null)) {
+        $errors[] = 'Your upload session expired. Please refresh the page and try again.';
+    }
     $title = trim($_POST['title'] ?? '');
     $authors = trim($_POST['authors'] ?? '');
     $strand = trim($_POST['strand'] ?? '');
@@ -68,6 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['title']) && isset($_F
     
     // Handle file upload
     $pdf_path = null;
+    $file_hash = null;
     if ($_FILES['pdf']['error'] === UPLOAD_ERR_OK) {
         $pdf = $_FILES['pdf'];
         
@@ -94,12 +105,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['title']) && isset($_F
         if ($pdf['size'] > $max_size) {
             $errors[] = 'File size must be less than 10MB';
         }
+
+        if (empty($errors)) {
+            if (!rv_ensure_research_hash_schema($conn)) {
+                $errors[] = 'Duplicate protection is not initialized. Run anti_duplicate_researches.sql in phpMyAdmin.';
+            } else {
+                // Hash the actual PDF bytes. The filename does not matter.
+                $file_hash = rv_pdf_sha256($pdf['tmp_name']);
+                if ($file_hash === null) {
+                    $errors[] = 'Could not fingerprint the PDF. Please try uploading the file again.';
+                } else {
+                    // First deployment may have older rows without hashes. Backfill them
+                    // so duplicates of already-existing PDFs are caught too.
+                    rv_backfill_missing_research_hashes($conn);
+                    $duplicate = rv_find_duplicate_research($conn, $file_hash);
+                    if ($duplicate) {
+                        $errors[] = rv_duplicate_research_message($duplicate);
+                    }
+                }
+            }
+        }
         
         if (empty($errors)) {
             // Create uploads directory if it doesn't exist
             $uploads_dir = 'uploads/researches/';
             if (!is_dir($uploads_dir)) {
-                mkdir($uploads_dir, 0777, true);
+                mkdir($uploads_dir, 0755, true);
             }
             
             // Generate unique filename
@@ -130,17 +161,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['title']) && isset($_F
         // Generate DOI
         $doi = generateDOI($conn);
         
-        // Insert research with DOI
-        $stmt = $conn->prepare("INSERT INTO researches (user_id, title, authors, strand, year, abstract, pdf_path, doi) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->bind_param("isssisss", $user_id, $title, $authors, $strand, $year, $abstract, $pdf_path, $doi);
-        
-        if ($stmt->execute()) {
-            $success = true;
-            $success_message = 'Research uploaded successfully! DOI: ' . $doi;
-            // Clear form fields
-            $_POST = array();
-        } else {
-            $errors[] = 'Database error: ' . $stmt->error;
+        // Insert research with the SHA-256 fingerprint. The UNIQUE database index
+        // is the final race-condition guard if two identical PDFs arrive at once.
+        $stmt = $conn->prepare("INSERT INTO researches (user_id, title, authors, strand, year, abstract, pdf_path, file_hash, doi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->bind_param("isssissss", $user_id, $title, $authors, $strand, $year, $abstract, $pdf_path, $file_hash, $doi);
+
+        try {
+            if ($stmt->execute()) {
+                $newResearchId = (int)$stmt->insert_id;
+                if ($newResearchId > 0) {
+                    rv_ai_mark_stale($conn, $newResearchId);
+                }
+                $success = true;
+                $success_message = 'Research uploaded successfully! DOI: ' . $doi;
+                // Clear form fields
+                $_POST = array();
+            } else {
+                error_log('Research upload database error: ' . $stmt->error);
+                $errors[] = 'Database error while saving the research.';
+                if ($pdf_path && is_file($pdf_path)) {
+                    unlink($pdf_path);
+                }
+            }
+        } catch (mysqli_sql_exception $e) {
+            if ((int)$e->getCode() === 1062) {
+                $duplicate = rv_find_duplicate_research($conn, (string)$file_hash);
+                $errors[] = $duplicate
+                    ? rv_duplicate_research_message($duplicate)
+                    : 'Duplicate PDF detected. This exact file already exists in Research Vault.';
+            } else {
+                error_log('Research upload database error: ' . $e->getMessage());
+                $errors[] = 'Database error while saving the research.';
+            }
+
+            // Do not leave an orphaned PDF behind when the DB insert fails.
+            if ($pdf_path && is_file($pdf_path)) {
+                unlink($pdf_path);
+            }
         }
         $stmt->close();
     }
@@ -152,12 +209,12 @@ $currentPage = 'upload_research.php';
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
-<head>
+<head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="light dark">
     <title>ResearchVault — <?php echo $pageTitle; ?></title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
     <style>
     /* DARK MODE CSS VARIABLES */
     :root {
@@ -213,7 +270,6 @@ $currentPage = 'upload_research.php';
 
     * {
         box-sizing: border-box;
-        transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
     }
 
     html, body {
@@ -662,7 +718,7 @@ $currentPage = 'upload_research.php';
         color: var(--text-secondary) !important;
     }
     </style>
-</head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">
     🌓
@@ -670,65 +726,7 @@ $currentPage = 'upload_research.php';
 
 <div class="app-container">
     <!-- Sidebar -->
-    <aside id="sidebar" class="left-panel">
-        <button id="sidebar-close" class="sidebar-close" aria-label="Close menu">×</button>
-        
-        <div class="flex items-center gap-3 mb-8">
-            <div class="relative">
-                <img src="logo.png" alt="ResearchVault Logo" class="h-10 w-10 rounded-lg border-2 border-white/20">
-            </div>
-             <div class="relative">
-            <img src="logo 3.jpg" alt="ResearchVault Logo" class="h-10 w-10 rounded-lg border-2 border-white/20">
-        </div>
-            <h1 class="text-xl font-bold text-white">
-                ResearchVault
-            </h1>
-        </div>
-        
-        <nav class="flex-1 space-y-2">
-            <a href="dashboard.php" class="load-btn <?php echo $currentPage === 'dashboard.php' ? 'active' : ''; ?>">
-                🏠 Dashboard
-            </a>
-            
-            <?php if($role==='admin'): ?>
-                <a href="upload_research.php" class="load-btn <?php echo $currentPage === 'upload_research.php' ? 'active' : ''; ?>">
-                    ⬆️ Upload Research
-                </a>
-                
-                <a href="adminpanel.php" class="load-btn <?php echo $currentPage === 'adminpanel.php' ? 'active' : ''; ?>">
-                    🛡️ Admin Panel
-                </a>
-                
-                <a href="create_admin.php" class="load-btn <?php echo $currentPage === 'create_admin.php' ? 'active' : ''; ?>">
-                    👑 Create Admin
-                </a>
-            <?php endif; ?>
-            
-            <a href="all_researches.php" class="load-btn <?php echo $currentPage === 'all_researches.php' ? 'active' : ''; ?>">
-                📚 All Researches
-            </a>
-            
-            <a href="edit_profile.php" class="load-btn <?php echo $currentPage === 'edit_profile.php' ? 'active' : ''; ?>">
-                ✨ Edit Profile
-            </a>
-            
-            <a href="about.php" class="load-btn <?php echo $currentPage === 'about.php' ? 'active' : ''; ?>">
-                ℹ️ About
-            </a>
-            
-            <a href="logout.php" class="load-btn" style="background: linear-gradient(135deg, #EF4444, #DC2626);">
-                🚪 Logout
-            </a>
-        </nav>
-        
-        <footer class="text-sm text-white/90 text-center mt-8 pt-4 border-t border-white/20">
-            © <?php echo date("Y"); ?> Luis Y. Ferrer Jr. Senior High School
-            <div class="text-xs mt-2 opacity-80">Empowering Research Excellence</div>
-        </footer>
-    </aside>
-
-    <!-- Mobile Overlay -->
-    <div id="overlay" class="sidebar-overlay"></div>
+    <?php include 'includes/sidebar.php'; ?>
 
     <!-- Right Panel -->
     <main class="right-panel" id="main-content">
@@ -774,6 +772,7 @@ $currentPage = 'upload_research.php';
                 <?php endif; ?>
                 
                 <form method="POST" enctype="multipart/form-data" id="uploadForm" class="space-y-6">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token()); ?>">
                     <div class="form-group">
                         <label class="form-label">Research Title *</label>
                         <input type="text" name="title" class="form-input" 

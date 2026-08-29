@@ -1,0 +1,4 @@
+/includes/private_config.php
+/logs/*.log
+/uploads/*
+!/uploads/default.png

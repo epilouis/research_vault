@@ -4,11 +4,11 @@ session_start();
 ?>
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Password Reset Success - ResearchVault</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body {
@@ -65,7 +65,7 @@ session_start();
             box-shadow: 0 10px 20px rgba(16, 185, 129, 0.3);
         }
     </style>
-</head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
 <body>
     <div class="success-card">
         <div class="success-icon">

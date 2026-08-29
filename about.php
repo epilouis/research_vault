@@ -6,8 +6,12 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 
-$user_id = $_SESSION['user_id'];
-$user = $conn->query("SELECT * FROM users WHERE id=$user_id")->fetch_assoc();
+$user_id = (int)$_SESSION['user_id'];
+$userStmt = $conn->prepare("SELECT role, first_name, middle_name, last_name, profile_pic FROM users WHERE id = ? LIMIT 1");
+$userStmt->bind_param('i', $user_id);
+$userStmt->execute();
+$user = $userStmt->get_result()->fetch_assoc();
+$userStmt->close();
 $role = $user['role'];
 $fullName = trim(
     $user['first_name'] . ' ' .
@@ -20,45 +24,43 @@ $profilePic = !empty($user['profile_pic']) && file_exists($uploads_dir . $user['
     ? $uploads_dir . $user['profile_pic']
     : 'uploads/default.png';
 
-// Teachers (Admins) - Get count for pagination
-$totalTeachers = $conn->query("SELECT COUNT(*) as total FROM users WHERE role = 'admin'")->fetch_assoc()['total'];
-$teachersPerPage = 6;
-$currentTeacherPage = isset($_GET['teacher_page']) ? max(1, intval($_GET['teacher_page'])) : 1;
-$teacherOffset = ($currentTeacherPage - 1) * $teachersPerPage;
-$teachers_result = $conn->query("
-    SELECT 
-        u.id,
-        CONCAT(
-            u.first_name, ' ',
-            IF(u.middle_name IS NOT NULL AND u.middle_name != '', CONCAT(u.middle_name, ' '), ''),
-            u.last_name
-        ) AS full_name,
-        u.profile_pic,
-        u.email,
-        COUNT(r.id) AS uploads
-    FROM users u
-    LEFT JOIN researches r ON u.id = r.user_id
-    WHERE u.role = 'admin'
-    GROUP BY u.id
-    ORDER BY u.last_name ASC, u.first_name ASC
-    LIMIT $teachersPerPage OFFSET $teacherOffset
-");
-
-
-$totalTeacherPages = ceil($totalTeachers / $teachersPerPage);
-
 function js_json($arr) { return json_encode($arr, JSON_NUMERIC_CHECK|JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_HEX_AMP); }
+
+// Static mentors – edit these 4 entries
+$mentors = [
+    [
+        'name' => 'Zander Allen Flores',
+        'role' => 'Programming Adviser',
+        'image' => 'about photo/P.jfif'
+    ],
+    [
+        'name' => 'Janet Dasalla',
+        'role' => 'Research Adviser',
+        'image' => 'about photo/J.jfif'
+    ],
+    [
+        'name' => 'Jenevie Arimbuyutan',
+        'role' => 'SGH Research Department',
+        'image' => 'about photo/A.jpg'
+    ],
+    [
+        'name' => 'Sally Genuino',
+        'role' => 'School Principal',
+        'image' => 'about photo/S.jfif'
+    ]
+];
 ?>
 <!doctype html>
 <html lang="en">
-<head>
+<head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>ResearchVault — About</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="assets/css/tailwind.css?v=7">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&amp;display=swap">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-
 :root {
     --primary-purple: #7C3AED;
     --secondary-purple: #8B5CF6;
@@ -108,7 +110,6 @@ function js_json($arr) { return json_encode($arr, JSON_NUMERIC_CHECK|JSON_HEX_TA
 
 * {
     box-sizing: border-box;
-    transition: background-color 0.3s ease, border-color 0.3s ease;
 }
 
 html, body {
@@ -820,7 +821,7 @@ body {
     }
 }
 </style>
-</head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">
     🌓
@@ -828,65 +829,7 @@ body {
 
 <div class="app-container">
     <!-- Sidebar -->
-    <aside id="sidebar" class="left-panel">
-        <button id="sidebar-close" class="sidebar-close" aria-label="Close menu">×</button>
-        
-        <div class="flex items-center gap-3 mb-8">
-            <div class="relative">
-                <img src="logo.png" alt="ResearchVault Logo" class="h-10 w-10 rounded-lg border-2 border-white/20">
-            </div>
-             <div class="relative">
-            <img src="logo 3.jpg" alt="ResearchVault Logo" class="h-10 w-10 rounded-lg border-2 border-white/20">
-        </div>
-            <h1 class="text-xl font-bold text-white">
-                ResearchVault
-            </h1>
-        </div>
-        
-        <nav class="flex-1 space-y-2">
-            <a href="dashboard.php" class="load-btn">
-                🏠 Dashboard
-            </a>
-            
-            <?php if($role==='admin'): ?>
-                <a href="upload_research.php" class="load-btn">
-                    ⬆️ Upload Research
-                </a>
-                
-                <a href="adminpanel.php" class="load-btn">
-                    🛡️ Admin Panel
-                </a>
-                
-                <a href="create_admin.php" class="load-btn">
-                    👑 Create Admin
-                </a>
-            <?php endif; ?>
-            
-            <a href="all_researches.php" class="load-btn">
-                📚 All Researches
-            </a>
-            
-            <a href="edit_profile.php" class="load-btn">
-                ✨ Edit Profile
-            </a>
-            
-            <a href="about.php" class="load-btn active">
-                ℹ️ About
-            </a>
-            
-            <a href="logout.php" class="load-btn" style="background: linear-gradient(135deg, #EF4444, #DC2626);">
-                🚪 Logout
-            </a>
-        </nav>
-        
-        <footer class="text-sm text-white/90 text-center mt-8 pt-4 border-t border-white/20">
-            © <?php echo date("Y"); ?> Luis Y. Ferrer Jr. Senior High School
-            <div class="text-xs mt-2 opacity-80">Empowering Research Excellence</div>
-        </footer>
-    </aside>
-
-    <!-- Mobile Overlay -->
-    <div id="overlay" class="sidebar-overlay"></div>
+    <?php include 'includes/sidebar.php'; ?>
 
     <!-- Right Panel -->
     <main class="right-panel" id="main-content">
@@ -913,7 +856,7 @@ body {
             </div>
         </div>
 
-        <!-- Introduction Section -->
+        <!-- Introduction Section (Mission) -->
         <div class="glass-card mb-12 hover-lift">
             <h3 class="sub-heading mb-4">🌟 Our Mission</h3>
             <p class="description mb-6">
@@ -939,129 +882,15 @@ body {
             </div>
         </div>
 
-        <!-- Research Teachers Section -->
-        <div class="mb-12">
-            <div class="flex justify-between items-center mb-8">
-                <h3 class="main-heading">👨‍🏫 Research Mentors</h3>
-                <?php if ($totalTeacherPages > 1): ?>
-                <div class="text-sm text-gray-500 dark:text-gray-400">
-                    Page <?php echo $currentTeacherPage; ?> of <?php echo $totalTeacherPages; ?>
-                </div>
-                <?php endif; ?>
-            </div>
-            
-            <?php if($teachers_result->num_rows > 0): ?>
-            <div class="responsive-grid teachers-grid">
-                <?php while ($teacher = $teachers_result->fetch_assoc()): ?>
-                    <?php
-                    // Fixed: Use 'full_name' instead of 'name'
-                    $teacherPic = (!empty($teacher['profile_pic']) && file_exists('uploads/' . $teacher['profile_pic']))
-                        ? 'uploads/' . $teacher['profile_pic']
-                        : 'uploads/default.png';
-                    ?>
-                    <div class="teacher-card hover-lift">
-                        <img 
-                            src="<?= htmlspecialchars($teacherPic); ?>" 
-                            alt="<?= htmlspecialchars($teacher['full_name']); ?>" 
-                            class="teacher-img"
-                        >
-                        <h4 class="font-bold text-gray-900 dark:text-white text-lg mb-2"><?= htmlspecialchars($teacher['full_name']); ?></h4>
-                        <span class="role-badge">Research Mentor</span>
-                        
-                        <div class="mt-4 mb-3">
-                            <span class="stats-badge">
-                                📚 <?= (int)$teacher['uploads']; ?> Papers
-                            </span>
-                        </div>
-                        
-                        <p class="text-purple-600 dark:text-purple-400 text-sm mb-3">
-                            📧 <?= htmlspecialchars($teacher['email']); ?>
-                        </p>
-                        
-                        <p class="text-gray-600 dark:text-gray-400 text-sm">
-                            Dedicated research mentor providing guidance and support for student research projects.
-                        </p>
-                        
-                        <?php if((int)$teacher['uploads'] > 0): ?>
-                        <div class="mt-4 pt-4 border-t border-purple-500/30">
-                            <p class="text-yellow-600 dark:text-yellow-400 text-xs">
-                                ✅ Active contributor to ResearchVault
-                            </p>
-                        </div>
-                        <?php endif; ?>
-                    </div>
-                <?php endwhile; ?>
-            </div>
-            
-            <!-- PAGINATION SECTION -->
-            <?php if ($totalTeacherPages > 1): ?>
-            <div class="pagination" id="teacherPagination">
-                <?php 
-                // Show first page button
-                if ($currentTeacherPage > 1): ?>
-                    <button class="page-btn" onclick="window.location.href='?teacher_page=1'">
-                        « First
-                    </button>
-                <?php endif; ?>
-                
-                <?php if ($currentTeacherPage > 1): ?>
-                    <button class="page-btn" onclick="window.location.href='?teacher_page=<?php echo $currentTeacherPage - 1; ?>'">
-                        ‹ Prev
-                    </button>
-                <?php endif; ?>
-                
-                <?php 
-                // Show page numbers
-                $maxPagesToShow = 5;
-                $startPage = max(1, $currentTeacherPage - floor($maxPagesToShow / 2));
-                $endPage = min($totalTeacherPages, $startPage + $maxPagesToShow - 1);
-                
-                // Adjust start page if we're near the end
-                if ($endPage - $startPage + 1 < $maxPagesToShow) {
-                    $startPage = max(1, $endPage - $maxPagesToShow + 1);
-                }
-                
-                for ($p = $startPage; $p <= $endPage; $p++): ?>
-                    <button class="page-btn <?php echo $p == $currentTeacherPage ? 'active' : ''; ?>" 
-                            onclick="window.location.href='?teacher_page=<?php echo $p; ?>'">
-                        <?php echo $p; ?>
-                    </button>
-                <?php endfor; ?>
-                
-                <?php if ($currentTeacherPage < $totalTeacherPages): ?>
-                    <button class="page-btn" onclick="window.location.href='?teacher_page=<?php echo $currentTeacherPage + 1; ?>'">
-                        Next ›
-                    </button>
-                <?php endif; ?>
-                
-                <?php if ($currentTeacherPage < $totalTeacherPages): ?>
-                    <button class="page-btn" onclick="window.location.href='?teacher_page=<?php echo $totalTeacherPages; ?>'">
-                        Last »
-                    </button>
-                <?php endif; ?>
-            </div>
-            <?php endif; ?>
-            
-            <?php else: ?>
-            <div class="glass-card text-center py-8">
-                <div class="text-5xl mb-4">👨‍🏫</div>
-                <h4 class="font-bold text-gray-900 dark:text-white text-lg mb-2">No Research Teachers Found</h4>
-                <p class="text-purple-600 dark:text-purple-400 text-sm">
-                    Research teachers will appear here once they register on the platform.
-                </p>
-            </div>
-            <?php endif; ?>
-        </div>
-
-        <!-- Development Team Section -->
+        <!-- Development Team Section (moved right below Mission) -->
         <div class="mb-12">
             <h3 class="main-heading mb-6">💻 Development Team</h3>
             <div class="responsive-grid profile-grid">
                 <!-- MEMBER 1 -->
                 <div class="profile-card hover-lift">
-                    <img src="about photo/photo (2).jpg" 
+                    <img src="about photo/E.jfif" 
                          alt="Epi Louis Badilla" 
-                         class="profile-img">
+                         class="profile-img" loading="lazy" decoding="async">
                     <h4 class="font-bold text-gray-900 dark:text-white text-lg mb-2">Epi Louis Badilla</h4>
                     <span class="role-badge">Lead Developer</span>
                     <p class="text-gray-600 dark:text-gray-400 text-sm mt-3">
@@ -1072,9 +901,9 @@ body {
 
                 <!-- MEMBER 2 -->
                 <div class="profile-card hover-lift">
-                    <img src="about photo/photo.jpg" 
+                    <img src="about photo/C.jpg" 
                          alt="Joelin Caponpon" 
-                         class="profile-img">
+                         class="profile-img" loading="lazy" decoding="async">
                     <h4 class="font-bold text-gray-900 dark:text-white text-lg mb-2">Joelin Caponpon</h4>
                     <span class="role-badge" style="background: linear-gradient(135deg, #3B82F6, #8B5CF6);">Document Specialist</span>
                     <p class="text-gray-600 dark:text-gray-400 text-sm mt-3">
@@ -1083,88 +912,82 @@ body {
                     </p>
                 </div>
 
-                <!-- MEMBER 3 -->
-                <div class="profile-card hover-lift">
-                    <img src="about photo/photo (9).jfif" 
-                         alt="Kyle Ronquillo" 
-                         class="profile-img">
-                    <h4 class="font-bold text-gray-900 dark:text-white text-lg mb-2">Kyle Ronquillo</h4>
-                    <span class="role-badge" style="background: linear-gradient(135deg, #10B981, #3B82F6);">Research Assistant</span>
-                    <p class="text-gray-600 dark:text-gray-400 text-sm mt-3">
-                       Provides support for research paper collection and organization. 
-                       Ensures smooth data entry and categorization.
-                    </p>
-                </div>
-                
-                <!-- MEMBER 4 -->
-                <div class="profile-card hover-lift">
-                    <img src="about photo/photo (1).jfif" 
-                         alt="Jr. Manosaur" 
-                         class="profile-img">
-                    <h4 class="font-bold text-gray-900 dark:text-white text-lg mb-2">Jr. Manosaur</h4>
-                    <span class="role-badge" style="background: linear-gradient(135deg, #10B981, #3B82F6);">Tech Support</span>
-                    <p class="text-gray-600 dark:text-gray-400 text-sm mt-3">
-                       Provides technical support and infrastructure maintenance. 
-                       Ensures the platform runs smoothly and efficiently.
-                    </p>
-                </div>
-                
-                <!-- MEMBER 5 -->
-                <div class="profile-card hover-lift">
-                    <img src="about photo/photo (3).jfif" 
-                         alt="Shawn Archer" 
-                         class="profile-img">
-                    <h4 class="font-bold text-gray-900 dark:text-white text-lg mb-2">Shawn Archer</h4>
-                    <span class="role-badge" style="background: linear-gradient(135deg, #10B981, #3B82F6);">Data Collector</span>
-                    <p class="text-gray-600 dark:text-gray-400 text-sm mt-3">
-                       Collects and organizes research data from various sources. 
-                       Ensures data accuracy and completeness.
-                    </p>
-                </div>
+           
+            
+
+            </div>
+        </div>
+
+        <!-- Research Mentors Section (static 4 mentors) -->
+        <div class="mb-12">
+            <h3 class="main-heading mb-6">👨‍🏫 Research Mentors</h3>
+            <div class="responsive-grid teachers-grid">
+                <?php foreach ($mentors as $mentor): ?>
+                    <div class="teacher-card hover-lift">
+                        <img 
+                            src="<?= htmlspecialchars($mentor['image']); ?>" 
+                            alt="<?= htmlspecialchars($mentor['name']); ?>" 
+                            class="teacher-img"
+                         loading="lazy" decoding="async">
+                        <h4 class="font-bold text-gray-900 dark:text-white text-lg mb-2"><?= htmlspecialchars($mentor['name']); ?></h4>
+                        <span class="role-badge"><?= htmlspecialchars($mentor['role']); ?></span>
+                    </div>
+                <?php endforeach; ?>
             </div>
         </div>
 
         <!-- Creator Section -->
-        <div class="mb-12">
-            <h3 class="main-heading mb-6">🏆 Platform Creator</h3>
-            <div class="glass-card hover-lift">
-                <div class="flex flex-col md:flex-row items-center gap-8">
-                    <div class="md:w-1/3 text-center">
-                        <img src="about photo/photo (2).jpg" 
-                             alt="System Creator" 
-                             class="profile-img mx-auto md:mx-0">
-                        <div class="mt-4">
-                            <span class="role-badge" style="background: linear-gradient(135deg, #10B981, #3B82F6);">
-                                Lead Developer & Founder
-                            </span>
-                        </div>
-                    </div>
-                    <div class="md:w-2/3">
-                        <h4 class="font-bold text-gray-900 dark:text-white text-2xl mb-3">Epi Louis Badilla</h4>
-                        <p class="description mb-4">
-                            A passionate software developer and student dedicated to creating innovative solutions 
-                            for educational institutions. With expertise in web development and database management, 
-                            Epi Louis designed ResearchVault to address the growing need for a centralized 
-                            research repository in modern academic environments.
+      <!-- Platform Creator Section – Professional Edition -->
+<div class="mb-12">
+    <h3 class="main-heading mb-6">🏆 Platform Creator</h3>
+    <div class="glass-card hover-lift p-6 md:p-8">
+        <div class="flex flex-col md:flex-row items-center md:items-start gap-8">
+            <!-- Image Column -->
+            <div class="md:w-1/3 flex flex-col items-center text-center">
+                <img src="about photo/E.jfif" 
+                     alt="Epi Louis Badilla" 
+                     class="w-40 h-40 md:w-48 md:h-48 rounded-full object-cover border-4 border-purple-200 dark:border-purple-800 shadow-lg" loading="lazy" decoding="async">
+                <span class="inline-block mt-4 bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-sm font-semibold px-4 py-1 rounded-full border border-purple-200 dark:border-purple-700">
+                    Lead Developer &amp; Founder
+                </span>
+            </div>
+
+            <!-- Content Column -->
+            <div class="md:w-2/3">
+                <h4 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white mb-3">
+                    Epi Louis Badilla
+                </h4>
+                <p class="text-gray-600 dark:text-gray-300 text-base leading-relaxed mb-6">
+                    A passionate software developer and student dedicated to creating innovative solutions 
+                    for educational institutions. With average knowledge in web development and database management, 
+                    Epi Louis designed ResearchVault to address the growing need for a centralized 
+                    research repository in modern academic environments.
+                </p>
+
+                <hr class="border-gray-200 dark:border-gray-700 mb-6">
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div>
+                        <h5 class="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2 mb-2">
+                            <span class="text-xl">🎓</span> Education
+                        </h5>
+                        <p class="text-gray-600 dark:text-gray-400 text-sm leading-relaxed">
+                            ICT Student specializing in Web Development and Database Systems at <span class="font-medium text-purple-600 dark:text-purple-400">Luis Y. Ferrer Jr. Senior High School</span>
                         </p>
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
-                            <div class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4">
-                                <h5 class="font-bold mb-2 gradient-text">🎓 Education</h5>
-                                <p class="text-gray-600 dark:text-gray-400 text-sm">
-                                    ICT Student specializing in Web Development and Database Systems at Luis Y. Ferrer Jr. Senior High School
-                                </p>
-                            </div>
-                            <div class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4">
-                                <h5 class="font-bold mb-2 gradient-text">💡 Vision</h5>
-                                <p class="text-gray-600 dark:text-gray-400 text-sm">
-                                    To create technology that enhances learning and preserves academic work for future generations
-                                </p>
-                            </div>
-                        </div>
+                    </div>
+                    <div>
+                        <h5 class="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2 mb-2">
+                            <span class="text-xl">💡</span> Vision
+                        </h5>
+                        <p class="text-gray-600 dark:text-gray-400 text-sm leading-relaxed">
+                            To create technology that enhances learning and preserves academic work for future generations.
+                        </p>
                     </div>
                 </div>
             </div>
         </div>
+    </div>
+</div>
 
         <!-- Technology Stack Section -->
         <div class="mb-12">
@@ -1194,7 +1017,7 @@ body {
                     <div class="text-center">
                         <div class="text-4xl mb-4">🔒</div>
                         <h4 class="font-bold mb-2 gradient-text">Security</h4>
-                        <p class="text-gray-600 dark:text-gray-400 text-sm mb-3">Password Hashing, Session Management</p>
+                        <p class="text-gray-600 dark:text-gray-400 text-sm mb-3">Password Hashing, Watermark for research papers, Registration Code, Verification Code.</p>
                         <p class="text-gray-600 dark:text-gray-400 text-sm">
                             Advanced security features to protect user data and research papers
                         </p>

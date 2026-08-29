@@ -1,0 +1,192 @@
+<?php
+/**
+ * ResearchVault typo-tolerant search helpers.
+ *
+ * The correction dictionary is built from the repository itself so ResearchVault
+ * prefers words that actually occur in stored/indexed research instead of relying
+ * on a generic spell-check dictionary.
+ */
+
+if (!function_exists('rv_search_lower')) {
+    function rv_search_lower(string $value): string
+    {
+        return function_exists('mb_strtolower') ? mb_strtolower($value, 'UTF-8') : strtolower($value);
+    }
+}
+
+if (!function_exists('rv_search_strlen')) {
+    function rv_search_strlen(string $value): int
+    {
+        return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
+    }
+}
+
+if (!function_exists('rv_search_table_exists')) {
+    function rv_search_table_exists(mysqli $conn, string $table): bool
+    {
+        $safe = $conn->real_escape_string($table);
+        $res = $conn->query("SHOW TABLES LIKE '{$safe}'");
+        return $res && $res->num_rows > 0;
+    }
+}
+
+if (!function_exists('rv_search_stop_words')) {
+    function rv_search_stop_words(): array
+    {
+        static $stop = null;
+        if ($stop !== null) return $stop;
+
+        $words = [
+            'the','and','for','that','this','with','from','into','about','what','when','where','which','who','why','how',
+            'are','was','were','been','being','have','has','had','does','did','can','could','would','should','will','may',
+            'might','must','than','then','them','they','their','there','here','your','you','our','ours','his','her','its',
+            'not','but','or','if','as','at','by','in','on','of','to','a','an','is','be','do','we','i','it',
+            'research','study','studies','paper','papers','student','students'
+        ];
+        $stop = array_fill_keys($words, true);
+        return $stop;
+    }
+}
+
+if (!function_exists('rv_search_add_text_to_vocabulary')) {
+    function rv_search_add_text_to_vocabulary(array &$vocabulary, string $text, int $maxUnique = 20000): void
+    {
+        if ($text === '' || count($vocabulary) >= $maxUnique) return;
+        if (!preg_match_all('/[A-Za-z]{4,}/', $text, $matches)) return;
+
+        $stop = rv_search_stop_words();
+        foreach ($matches[0] as $raw) {
+            $word = strtolower($raw);
+            if (isset($stop[$word])) continue;
+            $vocabulary[$word] = ($vocabulary[$word] ?? 0) + 1;
+            if (count($vocabulary) >= $maxUnique) break;
+        }
+    }
+}
+
+if (!function_exists('rv_search_repository_vocabulary')) {
+    function rv_search_repository_vocabulary(mysqli $conn, bool $includeIndexedText = false): array
+    {
+        static $cache = [];
+        $key = $includeIndexedText ? 'with_chunks' : 'metadata_only';
+        if (isset($cache[$key])) return $cache[$key];
+
+        $vocabulary = [];
+        $res = $conn->query("SELECT title, authors, strand, abstract FROM researches");
+        if ($res) {
+            while ($row = $res->fetch_assoc()) {
+                rv_search_add_text_to_vocabulary($vocabulary, (string)($row['title'] ?? ''));
+                rv_search_add_text_to_vocabulary($vocabulary, (string)($row['authors'] ?? ''));
+                rv_search_add_text_to_vocabulary($vocabulary, (string)($row['strand'] ?? ''));
+                rv_search_add_text_to_vocabulary($vocabulary, (string)($row['abstract'] ?? ''));
+            }
+        }
+
+        if ($includeIndexedText && rv_search_table_exists($conn, 'research_ai_chunks')) {
+            // A cap keeps typo correction cheap even when the repository grows.
+            $chunks = $conn->query("SELECT content FROM research_ai_chunks ORDER BY id DESC LIMIT 1200");
+            if ($chunks) {
+                while ($row = $chunks->fetch_assoc()) {
+                    rv_search_add_text_to_vocabulary($vocabulary, (string)($row['content'] ?? ''));
+                    if (count($vocabulary) >= 20000) break;
+                }
+            }
+        }
+
+        $cache[$key] = $vocabulary;
+        return $vocabulary;
+    }
+}
+
+if (!function_exists('rv_search_fuzzy_word')) {
+    /**
+     * Return the strongest repository word for a likely misspelling.
+     * Conservative thresholds are intentional: unusual academic terms should not
+     * be silently replaced unless the match is strong.
+     */
+    function rv_search_fuzzy_word(string $word, array $vocabulary): string
+    {
+        $word = strtolower(trim($word));
+        if ($word === '' || isset($vocabulary[$word])) return $word;
+        if (!preg_match('/^[a-z]+$/', $word)) return $word;
+
+        $len = strlen($word);
+        if ($len < 4) return $word;
+        if (isset(rv_search_stop_words()[$word])) return $word;
+
+        $maxDistance = $len <= 5 ? 1 : ($len <= 9 ? 2 : 3);
+        $bestWord = $word;
+        $bestScore = 0.0;
+        $bestDistance = PHP_INT_MAX;
+
+        foreach ($vocabulary as $candidate => $frequency) {
+            $candidateLen = strlen($candidate);
+            if ($candidateLen < 4 || abs($candidateLen - $len) > $maxDistance) continue;
+
+            $distance = levenshtein($word, $candidate);
+            if ($distance < 0 || $distance > $maxDistance) continue;
+
+            $denominator = max($len, $candidateLen);
+            $similarity = $denominator > 0 ? 1.0 - ($distance / $denominator) : 0.0;
+            $sameFirst = $word[0] === $candidate[0];
+            $sameLast = $word[$len - 1] === $candidate[$candidateLen - 1];
+
+            // Short words need higher confidence because one edit can change meaning.
+            $minimumSimilarity = $len <= 5 ? 0.80 : 0.72;
+            if ($similarity < $minimumSimilarity) continue;
+
+            $score = $similarity
+                + ($sameFirst ? 0.035 : 0.0)
+                + ($sameLast ? 0.015 : 0.0)
+                + min(0.025, log(1 + max(1, (int)$frequency)) * 0.006);
+
+            if ($score > $bestScore || ($score === $bestScore && $distance < $bestDistance)) {
+                $bestScore = $score;
+                $bestDistance = $distance;
+                $bestWord = $candidate;
+            }
+        }
+
+        // Avoid aggressive corrections where the evidence is weak.
+        return $bestScore >= 0.78 ? $bestWord : $word;
+    }
+}
+
+if (!function_exists('rv_search_correct_query')) {
+    /**
+     * Correct likely typos using words found in ResearchVault.
+     * Returns original/corrected strings plus a per-word correction map.
+     */
+    function rv_search_correct_query(mysqli $conn, string $query, bool $includeIndexedText = false): array
+    {
+        $original = trim($query);
+        if ($original === '') {
+            return ['original' => '', 'corrected' => '', 'changed' => false, 'corrections' => []];
+        }
+
+        $vocabulary = rv_search_repository_vocabulary($conn, $includeIndexedText);
+        if (!$vocabulary) {
+            return ['original' => $original, 'corrected' => $original, 'changed' => false, 'corrections' => []];
+        }
+
+        $corrections = [];
+        $corrected = preg_replace_callback('/\b[A-Za-z]{4,}\b/', static function ($match) use ($vocabulary, &$corrections) {
+            $originalWord = $match[0];
+            $lower = strtolower($originalWord);
+            $replacement = rv_search_fuzzy_word($lower, $vocabulary);
+            if ($replacement !== $lower) {
+                $corrections[$originalWord] = $replacement;
+                return $replacement;
+            }
+            return $originalWord;
+        }, $original);
+
+        if (!is_string($corrected)) $corrected = $original;
+        return [
+            'original' => $original,
+            'corrected' => $corrected,
+            'changed' => $corrected !== $original,
+            'corrections' => $corrections,
+        ];
+    }
+}

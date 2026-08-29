@@ -1,15 +1,23 @@
 <?php
-session_start();
-include 'db.php';
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/db.php';
 
 if (!isset($_SESSION['user_id'])) {
     echo json_encode(['success' => false, 'message' => 'Not authenticated']);
     exit();
 }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['success' => false, 'message' => 'Method not allowed']);
+    exit();
+}
+rv_require_csrf();
 
-$user_id = $_SESSION['user_id'];
+$user_id = (int)$_SESSION['user_id'];
 $name = trim($_POST['name'] ?? '');
 $password = $_POST['password'] ?? '';
+$current_password = $_POST['current_password'] ?? '';
 $remove_pfp = isset($_POST['remove_pfp']) && $_POST['remove_pfp'] == 'on' ? 1 : 0;
 
 // Validate name
@@ -19,7 +27,11 @@ if (empty($name) || strlen($name) < 2 || strlen($name) > 100) {
 }
 
 // Get current user data
-$user = $conn->query("SELECT * FROM users WHERE id = $user_id")->fetch_assoc();
+$userStmt = $conn->prepare("SELECT password_hash, profile_pic FROM users WHERE id = ? LIMIT 1");
+$userStmt->bind_param('i', $user_id);
+$userStmt->execute();
+$user = $userStmt->get_result()->fetch_assoc();
+$userStmt->close();
 $current_profile_pic = $user['profile_pic'] ?? 'default.png';
 $uploads_dir = 'uploads/';
 
@@ -36,13 +48,12 @@ if ($remove_pfp && $current_profile_pic !== 'default.png') {
 // Handle new profile pic upload
 if (isset($_FILES['profile_pic']) && $_FILES['profile_pic']['error'] === UPLOAD_ERR_OK) {
     $file = $_FILES['profile_pic'];
-    $allowed_types = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif'];
-    $file_type = $file['type'];
     $file_size = $file['size'];
     $max_size = 5 * 1024 * 1024; // 5MB
+    $safe_ext = rv_safe_image_extension($file['tmp_name']);
     
-    if (!in_array($file_type, $allowed_types)) {
-        echo json_encode(['success' => false, 'message' => 'Only JPG, PNG, and GIF files are allowed']);
+    if ($safe_ext === null) {
+        echo json_encode(['success' => false, 'message' => 'Only valid JPG, PNG, GIF, or WebP images are allowed']);
         exit();
     }
     
@@ -52,8 +63,7 @@ if (isset($_FILES['profile_pic']) && $_FILES['profile_pic']['error'] === UPLOAD_
     }
     
     // Generate unique filename
-    $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
-    $new_filename = 'profile_' . $user_id . '_' . time() . '.' . strtolower($ext);
+    $new_filename = 'profile_' . $user_id . '_' . bin2hex(random_bytes(8)) . '.' . $safe_ext;
     $upload_path = $uploads_dir . $new_filename;
     
     // Remove old pic if not default
@@ -75,8 +85,12 @@ if (isset($_FILES['profile_pic']) && $_FILES['profile_pic']['error'] === UPLOAD_
 // Handle password update
 $hashed_password = $user['password_hash'];
 if (!empty($password)) {
-    if (strlen($password) < 6) {
-        echo json_encode(['success' => false, 'message' => 'Password must be at least 6 characters']);
+    if (!password_verify($current_password, $user['password_hash'])) {
+        echo json_encode(['success' => false, 'message' => 'Current password is incorrect']);
+        exit();
+    }
+    if (strlen($password) < 8) {
+        echo json_encode(['success' => false, 'message' => 'Password must be at least 8 characters']);
         exit();
     }
     $hashed_password = password_hash($password, PASSWORD_DEFAULT);

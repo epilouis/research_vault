@@ -1,11 +1,14 @@
 <?php
-session_start();
-include 'includes/db.php';
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/db.php';
 
 if (!isset($_SESSION['user_id'])) {
     echo "Access denied";
     exit();
 }
+
+$isAdminViewer = (($_SESSION['role'] ?? '') === 'admin');
 
 // Get teacher and filter values from GET
 $teacher_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
@@ -13,33 +16,41 @@ $filter_strand = isset($_GET['strand']) ? trim($_GET['strand']) : '';
 $filter_year = isset($_GET['year']) ? trim($_GET['year']) : '';
 
 // Get teacher info
-$teacher = $conn->query("SELECT id, name, profile_pic FROM users WHERE id=$teacher_id")->fetch_assoc();
+$teacherStmt = $conn->prepare("SELECT id, name, profile_pic FROM users WHERE id = ? LIMIT 1");
+$teacherStmt->bind_param('i', $teacher_id);
+$teacherStmt->execute();
+$teacher = $teacherStmt->get_result()->fetch_assoc();
+$teacherStmt->close();
 if (!$teacher) {
     echo "<div class='text-red-500'>Teacher not found.</div>";
     exit();
 }
+$teacherProfilePic = !empty($teacher['profile_pic']) && file_exists(__DIR__ . '/uploads/' . $teacher['profile_pic'])
+    ? 'uploads/' . $teacher['profile_pic']
+    : 'pfp.jpg';
 
-// Build query
-$sql = "SELECT * FROM researches WHERE user_id=$teacher_id";
-
-if ($filter_strand !== '') {
-    $filter_strand_safe = $conn->real_escape_string($filter_strand);
-    $sql .= " AND strand='$filter_strand_safe'";
+// Build query using prepared statements only.
+$filter_year_int = (int)$filter_year;
+if ($filter_strand !== '' && $filter_year !== '') {
+    $stmt = $conn->prepare("SELECT id, title, year, abstract FROM researches WHERE user_id = ? AND strand = ? AND year = ? ORDER BY uploaded_at DESC");
+    $stmt->bind_param('isi', $teacher_id, $filter_strand, $filter_year_int);
+} elseif ($filter_strand !== '') {
+    $stmt = $conn->prepare("SELECT id, title, year, abstract FROM researches WHERE user_id = ? AND strand = ? ORDER BY uploaded_at DESC");
+    $stmt->bind_param('is', $teacher_id, $filter_strand);
+} elseif ($filter_year !== '') {
+    $stmt = $conn->prepare("SELECT id, title, year, abstract FROM researches WHERE user_id = ? AND year = ? ORDER BY uploaded_at DESC");
+    $stmt->bind_param('ii', $teacher_id, $filter_year_int);
+} else {
+    $stmt = $conn->prepare("SELECT id, title, year, abstract FROM researches WHERE user_id = ? ORDER BY uploaded_at DESC");
+    $stmt->bind_param('i', $teacher_id);
 }
-
-if ($filter_year !== '') {
-    $filter_year_safe = (int)$filter_year;
-    $sql .= " AND year=$filter_year_safe";
-}
-
-$sql .= " ORDER BY uploaded_at DESC";
-
-$result = $conn->query($sql);
+$stmt->execute();
+$result = $stmt->get_result();
 ?>
 
 <div class="glass-card p-4 mb-4 max-w-4xl mx-auto">
     <div class="flex items-center gap-4 mb-4">
-        <img src="<?= htmlspecialchars($teacher['profile_pic'] ?: 'pfp.jpg') ?>" class="h-16 w-16 rounded-full border-2 border-red-700 object-cover">
+        <img src="<?= htmlspecialchars($teacherProfilePic) ?>" alt="<?= htmlspecialchars($teacher['name']) ?>" class="h-16 w-16 rounded-full border-2 border-red-700 object-cover teacher-avatar-img" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='pfp.jpg'">
         <div>
             <h2 class="text-xl font-semibold text-red-400"><?= htmlspecialchars($teacher['name']) ?></h2>
             <p class="text-sm text-gray-300">Uploads by this teacher</p>
@@ -51,7 +62,10 @@ $result = $conn->query($sql);
         <select name="strand" class="border px-3 py-1 rounded">
             <option value="">All Strands</option>
             <?php
-            $strands = $conn->query("SELECT DISTINCT strand FROM researches WHERE user_id=$teacher_id ORDER BY strand ASC");
+            $strandStmt = $conn->prepare("SELECT DISTINCT strand FROM researches WHERE user_id = ? ORDER BY strand ASC");
+            $strandStmt->bind_param('i', $teacher_id);
+            $strandStmt->execute();
+            $strands = $strandStmt->get_result();
             while ($s = $strands->fetch_assoc()):
                 $selected = ($filter_strand == $s['strand']) ? 'selected' : '';
             ?>
@@ -62,7 +76,10 @@ $result = $conn->query($sql);
         <select name="year" class="border px-3 py-1 rounded">
             <option value="">All Years</option>
             <?php
-            $years = $conn->query("SELECT DISTINCT year FROM researches WHERE user_id=$teacher_id ORDER BY year DESC");
+            $yearStmt = $conn->prepare("SELECT DISTINCT year FROM researches WHERE user_id = ? ORDER BY year DESC");
+            $yearStmt->bind_param('i', $teacher_id);
+            $yearStmt->execute();
+            $years = $yearStmt->get_result();
             while ($y = $years->fetch_assoc()):
                 $selected = ($filter_year == $y['year']) ? 'selected' : '';
             ?>
@@ -82,7 +99,7 @@ $result = $conn->query($sql);
                     <p class="text-sm text-gray-700 mt-2"><?= htmlspecialchars(substr($r['abstract'] ?? '', 0, 150)) ?>...</p>
                     <div class="mt-2 flex gap-2">
                         <a href="view_research.php?id=<?= $r['id'] ?>" target="_blank" class="text-green-700 hover:underline">View</a>
-                        <a href="<?= 'uploads/' . rawurlencode(basename($r['pdf_path'])) ?>" download class="bg-red-600 text-white px-3 py-1 rounded">Download</a>
+                        <?php if ($isAdminViewer): ?><a href="download_pdf.php?id=<?= (int)$r['id'] ?>" class="bg-red-600 text-white px-3 py-1 rounded">Admin Download</a><?php endif; ?>
                     </div>
                 </div>
             <?php endwhile; ?>

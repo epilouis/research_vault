@@ -1,6 +1,7 @@
 <?php
-session_start();
-include 'db.php';
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/db.php';
 
 if (!isset($_SESSION['user_id'])) {
     echo '<div class="col-span-full text-center py-16">
@@ -13,11 +14,17 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 
-$teacher_id = $_GET['teacher_id'] ?? 0;
+$isAdminViewer = (($_SESSION['role'] ?? '') === 'admin');
+
+$teacher_id = isset($_GET['teacher_id']) ? (int)$_GET['teacher_id'] : 0;
 $strand = $_GET['strand'] ?? '';
 
 // Validate teacher exists
-$teacher = $conn->query("SELECT name FROM users WHERE id=$teacher_id")->fetch_assoc();
+$teacherStmt = $conn->prepare("SELECT name FROM users WHERE id = ? LIMIT 1");
+$teacherStmt->bind_param('i', $teacher_id);
+$teacherStmt->execute();
+$teacher = $teacherStmt->get_result()->fetch_assoc();
+$teacherStmt->close();
 if (!$teacher) {
     echo '<div class="col-span-full text-center py-16">
         <div class="glass-card max-w-md mx-auto border border-red-500/30">
@@ -29,14 +36,16 @@ if (!$teacher) {
     exit();
 }
 
-// Build query
-$sql = "SELECT * FROM researches WHERE user_id=$teacher_id";
+// Build query using bound parameters only.
 if (!empty($strand)) {
-    $sql .= " AND strand = '" . $conn->real_escape_string($strand) . "'";
+    $stmt = $conn->prepare("SELECT id, title, strand, uploaded_at, abstract FROM researches WHERE user_id = ? AND strand = ? ORDER BY uploaded_at DESC");
+    $stmt->bind_param('is', $teacher_id, $strand);
+} else {
+    $stmt = $conn->prepare("SELECT id, title, strand, uploaded_at, abstract FROM researches WHERE user_id = ? ORDER BY uploaded_at DESC");
+    $stmt->bind_param('i', $teacher_id);
 }
-$sql .= " ORDER BY uploaded_at DESC";
-
-$researches = $conn->query($sql);
+$stmt->execute();
+$researches = $stmt->get_result();
 
 if ($researches->num_rows > 0) {
     while ($r = $researches->fetch_assoc()) {
@@ -70,10 +79,12 @@ if ($researches->num_rows > 0) {
                class="flex-1 text-center bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-200">
               👁️ View
             </a>
-            <a href="uploads/<?= rawurlencode(basename($r['pdf_path'])); ?>" download
+            <?php if ($isAdminViewer): ?>
+            <a href="download_pdf.php?id=<?= (int)$r['id']; ?>"
                class="flex-1 text-center bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-200">
-              📥 Download
+              📥 Admin Download
             </a>
+            <?php endif; ?>
           </div>
         </div>
         <?php

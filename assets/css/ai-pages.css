@@ -1,0 +1,176 @@
+/* Research Vault — shared UI for AI pages */
+.rv-ai-page {
+    --rv-ai-bg: #f8fafc;
+    --rv-ai-surface: #ffffff;
+    --rv-ai-surface-soft: #f8fafc;
+    --rv-ai-field: #ffffff;
+    --rv-ai-border: rgba(100, 116, 139, 0.28);
+    --rv-ai-text: #0f172a;
+    --rv-ai-muted: #64748b;
+    --rv-ai-placeholder: #94a3b8;
+    --rv-ai-purple: #7c3aed;
+    --rv-ai-purple-hover: #6d28d9;
+    --rv-ai-ring: rgba(139, 92, 246, 0.22);
+    background: var(--rv-ai-bg);
+    color: var(--rv-ai-text);
+}
+
+html[data-theme="dark"] .rv-ai-page {
+    --rv-ai-bg: #0f172a;
+    --rv-ai-surface: #1e293b;
+    --rv-ai-surface-soft: #172033;
+    --rv-ai-field: #111827;
+    --rv-ai-border: rgba(148, 163, 184, 0.28);
+    --rv-ai-text: #f8fafc;
+    --rv-ai-muted: #cbd5e1;
+    --rv-ai-placeholder: #7f8da3;
+    --rv-ai-purple: #9333ea;
+    --rv-ai-purple-hover: #a855f7;
+    --rv-ai-ring: rgba(168, 85, 247, 0.24);
+}
+
+.rv-ai-page .right-panel {
+    background: var(--rv-ai-bg);
+    color: var(--rv-ai-text);
+}
+
+.rv-ai-page .card,
+.rv-ai-page .rv-ai-card {
+    background: var(--rv-ai-surface);
+    color: var(--rv-ai-text);
+    border: 1px solid var(--rv-ai-border);
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="dark"] .rv-ai-page .card,
+html[data-theme="dark"] .rv-ai-page .rv-ai-card {
+    box-shadow: 0 12px 32px rgba(2, 6, 23, 0.24);
+}
+
+.rv-ai-page .muted {
+    color: var(--rv-ai-muted);
+}
+
+.rv-ai-page .rv-ai-field {
+    width: 100%;
+    background: var(--rv-ai-field);
+    color: var(--rv-ai-text);
+    border: 1px solid var(--rv-ai-border);
+    border-radius: 0.75rem;
+    outline: none;
+    transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+
+.rv-ai-page .rv-ai-field::placeholder {
+    color: var(--rv-ai-placeholder);
+    opacity: 1;
+}
+
+.rv-ai-page .rv-ai-field:focus {
+    border-color: #a855f7;
+    box-shadow: 0 0 0 4px var(--rv-ai-ring);
+}
+
+.rv-ai-page textarea.rv-ai-field {
+    resize: vertical;
+    min-height: 6rem;
+}
+
+.rv-ai-page select.rv-ai-field {
+    appearance: auto;
+    cursor: pointer;
+}
+
+html[data-theme="dark"] .rv-ai-page select.rv-ai-field,
+html[data-theme="dark"] .rv-ai-page select.rv-ai-field option {
+    background: var(--rv-ai-field);
+    color: var(--rv-ai-text);
+}
+
+.rv-ai-page .rv-ai-primary-btn {
+    background: linear-gradient(135deg, #9333ea, #7c3aed);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 10px 24px rgba(124, 58, 237, 0.18);
+    transition: transform .16s ease, filter .16s ease, box-shadow .16s ease;
+}
+
+.rv-ai-page .rv-ai-primary-btn:hover {
+    filter: brightness(1.07);
+    box-shadow: 0 12px 28px rgba(124, 58, 237, 0.26);
+}
+
+.rv-ai-page .rv-ai-primary-btn:active {
+    transform: translateY(1px);
+}
+
+.rv-ai-page .rv-ai-chip {
+    background: #f3e8ff;
+    color: #7e22ce;
+    border: 1px solid rgba(168, 85, 247, 0.16);
+}
+
+html[data-theme="dark"] .rv-ai-page .rv-ai-chip {
+    background: rgba(168, 85, 247, 0.13);
+    color: #d8b4fe;
+    border-color: rgba(192, 132, 252, 0.20);
+}
+
+.rv-ai-page .rv-ai-notice {
+    border-radius: 0.75rem;
+    border: 1px solid var(--rv-ai-border);
+    color: var(--rv-ai-text);
+}
+
+.rv-ai-page .rv-ai-notice--error {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #b91c1c;
+}
+
+.rv-ai-page .rv-ai-notice--purple {
+    background: #faf5ff;
+    border-color: #e9d5ff;
+    color: #7e22ce;
+}
+
+.rv-ai-page .rv-ai-notice--amber {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+}
+
+html[data-theme="dark"] .rv-ai-page .rv-ai-notice--error {
+    background: rgba(127, 29, 29, 0.22);
+    border-color: rgba(248, 113, 113, 0.28);
+    color: #fecaca;
+}
+
+html[data-theme="dark"] .rv-ai-page .rv-ai-notice--purple {
+    background: rgba(107, 33, 168, 0.18);
+    border-color: rgba(192, 132, 252, 0.26);
+    color: #e9d5ff;
+}
+
+html[data-theme="dark"] .rv-ai-page .rv-ai-notice--amber {
+    background: rgba(120, 53, 15, 0.20);
+    border-color: rgba(251, 191, 36, 0.24);
+    color: #fde68a;
+}
+
+.rv-ai-page .rv-ai-soft-panel {
+    background: var(--rv-ai-surface-soft);
+    border: 1px solid var(--rv-ai-border);
+    color: var(--rv-ai-text);
+}
+
+.rv-ai-page .rv-ai-link-btn {
+    background: linear-gradient(135deg, #9333ea, #7c3aed);
+    color: #fff;
+}
+
+@media (max-width: 640px) {
+    .rv-ai-page .rv-ai-primary-btn {
+        width: 100%;
+    }
+}

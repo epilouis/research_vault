@@ -1,7 +1,7 @@
 <?php
 // terms.php - Terms and Conditions Page
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', 0);
 
 session_start();
 
@@ -9,16 +9,17 @@ $page_title = "Terms and Conditions - ResearchVault";
 ?>
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo $page_title; ?></title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600;700&display=swap');
-
-        :root {
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap">
+<style>
+:root {
             --primary-purple: #8B5CF6;
             --deep-purple: #6D28D9;
             --vibrant-yellow: #FBBF24;
@@ -155,7 +156,7 @@ $page_title = "Terms and Conditions - ResearchVault";
             flex-wrap: wrap;
         }
     </style>
-</head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
 <body class="min-h-screen">
     <div class="container mx-auto px-4 py-8 max-w-4xl">
         <div class="window-controls">

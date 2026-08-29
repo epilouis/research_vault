@@ -9,6 +9,7 @@ $errors = [];
 $success = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    rv_require_csrf();
     // Validate name fields
     $first_name = trim($_POST['first_name'] ?? '');
     $middle_name = trim($_POST['middle_name'] ?? '');
@@ -32,11 +33,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     
     // Handle password if provided
     $new_password = $_POST['password'] ?? '';
+    $current_password = $_POST['current_password'] ?? '';
     $hashed_password = $user['password_hash'];
     
     if (!empty($new_password)) {
-        if (strlen($new_password) < 6) {
-            $errors[] = 'Password must be at least 6 characters';
+        if (!password_verify($current_password, $user['password_hash'])) {
+            $errors[] = 'Current password is incorrect';
+        } elseif (strlen($new_password) < 8) {
+            $errors[] = 'New password must be at least 8 characters';
         } else {
             $hashed_password = password_hash($new_password, PASSWORD_DEFAULT);
         }
@@ -62,18 +66,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     
     // UPLOAD NEW PROFILE PIC
     if (isset($_FILES['profile_pic']) && $_FILES['profile_pic']['error'] === UPLOAD_ERR_OK) {
-        $allowed_types = ['image/jpeg','image/png','image/gif','image/jpg'];
-        $file_type = $_FILES['profile_pic']['type'];
         $file_size = $_FILES['profile_pic']['size'];
         $max_size = 5 * 1024 * 1024;
+        $safe_ext = rv_safe_image_extension($_FILES['profile_pic']['tmp_name']);
         
-        if (!in_array($file_type, $allowed_types)) {
-            $errors[] = 'Only JPG, PNG, and GIF files are allowed';
+        if ($safe_ext === null) {
+            $errors[] = 'Only valid JPG, PNG, GIF, or WebP images are allowed';
         } elseif ($file_size > $max_size) {
             $errors[] = 'File size must be less than 5MB';
         } else {
-            $ext = strtolower(pathinfo($_FILES['profile_pic']['name'], PATHINFO_EXTENSION));
-            $new_filename = 'profile_' . $user_id . '_' . time() . '.' . $ext;
+            $new_filename = 'profile_' . $user_id . '_' . bin2hex(random_bytes(8)) . '.' . $safe_ext;
             $upload_path = $uploads_dir . $new_filename;
             
             // remove old pic if not default
@@ -162,6 +164,7 @@ require_once 'includes/sidebar.php';
             </div>
             
             <form method="POST" enctype="multipart/form-data" id="editProfileForm" class="space-y-4">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div class="form-group">
                         <label class="form-label">
@@ -225,12 +228,21 @@ require_once 'includes/sidebar.php';
                 
                 <div class="form-group">
                     <label class="form-label">
+                        <span>🔐</span>
+                        <span>Current Password</span>
+                    </label>
+                    <input type="password" name="current_password" class="form-input"
+                           placeholder="Required only when changing password" autocomplete="current-password">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">
                         <span>🔑</span>
                         <span>New Password</span>
                     </label>
                     <input type="password" name="password" class="form-input" 
-                           placeholder="Leave blank to keep current password" minlength="6">
-                    <p class="text-xs mt-1">Min. 6 characters</p>
+                           placeholder="Leave blank to keep current password" minlength="8" autocomplete="new-password">
+                    <p class="text-xs mt-1">Min. 8 characters</p>
                 </div>
                 
                 <div class="form-group">

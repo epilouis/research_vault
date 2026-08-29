@@ -1,14 +1,25 @@
 <?php
-session_start();
+require_once __DIR__ . '/security.php';
+rv_start_session();
 if (!isset($_SESSION['user_id'])) {
     header('Location: login.php');
     exit();
 }
 
-include 'db.php';
+require_once __DIR__ . '/db.php';
 
-$user_id = $_SESSION['user_id'];
-$user = $conn->query("SELECT * FROM users WHERE id=$user_id")->fetch_assoc();
+$user_id = (int)$_SESSION['user_id'];
+$stmt = $conn->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+$stmt->bind_param('i', $user_id);
+$stmt->execute();
+$user = $stmt->get_result()->fetch_assoc();
+$stmt->close();
+if (!$user) {
+    session_unset();
+    session_destroy();
+    header('Location: login.php');
+    exit();
+}
 $role = $user['role'];
 $name = $_SESSION['name'];
 $uploads_dir = 'uploads/';

@@ -1,0 +1,22 @@
+/* Research Vault UX layer: toasts, async busy states, mobile polish */
+#rv-toast-stack{position:fixed;right:1rem;top:1rem;z-index:99999;display:flex;flex-direction:column;gap:.65rem;width:min(360px,calc(100vw - 2rem));pointer-events:none}
+.rv-toast{pointer-events:auto;display:flex;align-items:flex-start;gap:.65rem;padding:.85rem 1rem;border:1px solid rgba(148,163,184,.28);border-radius:.9rem;background:var(--card-bg,var(--card,#fff));color:var(--text-primary,var(--text,#111827));box-shadow:0 16px 40px rgba(15,23,42,.18);animation:rvToastIn .18s ease-out}
+.rv-toast.success{border-left:4px solid #10b981}.rv-toast.error{border-left:4px solid #ef4444}.rv-toast.info{border-left:4px solid #7c3aed}.rv-toast.warning{border-left:4px solid #f59e0b}
+.rv-toast .rv-toast-body{flex:1;min-width:0;font-size:.9rem;line-height:1.45}.rv-toast .rv-toast-close{border:0;background:transparent;color:inherit;opacity:.65;cursor:pointer;font-size:1rem;padding:0}
+@keyframes rvToastIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.rv-async-progress{position:fixed;left:0;top:0;height:3px;width:100%;z-index:99998;pointer-events:none;overflow:hidden;background:transparent}
+.rv-async-progress::after{content:"";display:block;width:35%;height:100%;background:linear-gradient(90deg,#7c3aed,#f59e0b);transform:translateX(-120%)}
+.rv-async-progress.active::after{animation:rvProgress 1s ease-in-out infinite}
+@keyframes rvProgress{0%{transform:translateX(-120%)}100%{transform:translateX(330%)}}
+.rv-busy{cursor:wait!important}.rv-busy button[type="submit"],button.rv-is-busy{opacity:.62!important;cursor:wait!important;pointer-events:none!important}
+.rv-inline-spinner{display:inline-block;width:.9rem;height:.9rem;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rvSpin .65s linear infinite;vertical-align:-.12rem;margin-right:.35rem}@keyframes rvSpin{to{transform:rotate(360deg)}}
+.rv-async-region{position:relative}.rv-async-region[aria-busy="true"]{cursor:progress}
+.rv-live-status{font-size:.78rem;opacity:.75;min-height:1.1em}
+/* Keep interactive states visible for keyboard and high-contrast users. */
+:where(a,button,input,select,textarea):focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+button:disabled,[aria-disabled="true"]{cursor:not-allowed}
+form[aria-busy="true"]{cursor:wait}
+@media(max-width:640px){#rv-toast-stack{left:.75rem;right:.75rem;top:.75rem;width:auto}.rv-toast{font-size:.86rem}.rv-mobile-stack{display:flex!important;flex-direction:column!important;align-items:stretch!important}.rv-mobile-stack>*{width:100%!important}.rv-mobile-full{width:100%!important;justify-content:center!important}}
+@media(prefers-reduced-motion:reduce){.rv-toast,.rv-async-progress::after,.rv-inline-spinner{animation:none!important}}
+/* Mobile interaction polish */
+@media(max-width:640px){button,.rv-btn,.action-btn,.filter-btn,.btn{min-height:42px}.right-panel{scroll-margin-top:4rem}textarea,input,select{font-size:16px!important}}

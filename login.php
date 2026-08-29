@@ -1,13 +1,14 @@
 <?php
-// Enable error reporting for debugging
+require_once 'includes/db.php';
+require_once 'includes/security.php';
+rv_start_session();
+
+// Log errors server-side; do not expose stack traces/database details to visitors.
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
-
-include 'includes/db.php';
-session_start();
-
+ini_set('display_errors', 0);
 $error = "";
 $success = "";
+$verificationRequired = false;
 
 // Redirect if already logged in
 if (isset($_SESSION['user_id'])) {
@@ -26,8 +27,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     } elseif (!$agree_terms) {
         $error = "⚠️ You must agree to the Terms and Conditions to login.";
     } else {
+        $ipLimit = rv_rate_limit_consume($conn, 'login_ip', rv_client_ip(), 30, 900);
+        $accountLimit = rv_rate_limit_consume($conn, 'login_account', $identifier, 10, 900);
+        if (!$ipLimit['allowed'] || !$accountLimit['allowed']) {
+            $error = "⚠️ Too many login attempts. Please try again later.";
+        } else {
         // Use prepared statement to prevent SQL injection
-        $sql = "SELECT * FROM users WHERE email = ? OR lrn = ?";
+        $sql = "SELECT id, email, lrn, password_hash, first_name, middle_name, last_name, role, profile_pic, strand, verified FROM users WHERE email = ? OR lrn = ?";
         $stmt = $conn->prepare($sql);
         
         if ($stmt) {
@@ -40,6 +46,12 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
                 // Check password directly (no email verification needed)
                 if (password_verify($password, $row['password_hash'])) {
+                    if ((int)($row['verified'] ?? 1) !== 1) {
+                        $_SESSION['pending_verification_user_id'] = (int)$row['id'];
+                        $_SESSION['pending_verification_email'] = (string)$row['email'];
+                        $verificationRequired = true;
+                        $error = "Your email hasn't been verified yet.";
+                    } else {
                     // Build full name from first_name, middle_name, and last_name
                     $fullName = trim(
                         $row['first_name'] . ' ' .
@@ -52,6 +64,11 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                         $fullName = $row['email'];
                     }
                     
+                    // Rotate the session ID at the privilege boundary to prevent fixation.
+                    session_regenerate_id(true);
+                    rv_rate_limit_clear($conn, 'login_account', $identifier);
+                    $_SESSION['login_time'] = time();
+
                     // Set session variables
                     $_SESSION['user_id'] = $row['id'];
                     $_SESSION['name'] = $fullName;
@@ -71,15 +88,17 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                     // Redirect based on role
                     header("Location: dashboard.php");
                     exit();
+                    }
                 } else {
-                    $error = "⚠️ Incorrect password. Please try again.";
+                    $error = "⚠️ Invalid email/LRN or password.";
                 }
             } else {
-                $error = "⚠️ No account found with that Email or LRN.";
+                $error = "⚠️ Invalid email/LRN or password.";
             }
             $stmt->close();
         } else {
             $error = "❌ Database error. Please try again.";
+        }
         }
     }
 }
@@ -87,16 +106,16 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ResearchVault – Login</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="assets/css/tailwind.css?v=7">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap">
 <style>
-
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600;700&display=swap');
-
 :root {
     --primary-purple: #8B5CF6;
     --deep-purple: #6D28D9;
@@ -786,7 +805,7 @@ body::before {
     }
 }
 </style>
-</head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
 <body>
 
 <div class="floating-particles" id="particles-container"></div>
@@ -797,6 +816,7 @@ body::before {
       <div class="logo-images">
         <img src="logo.png" alt="ResearchVault Logo" onerror="this.style.display='none'">
         <img src="logo 3.jpg" alt="School Logo" onerror="this.style.display='none'">
+           <img src="about photo/L.jpg" alt="School Logo" onerror="this.style.display='none'">
       </div>
       <h1 class="main-heading">ResearchVault</h1>
       <p class="sub-heading">Luis Y. Ferrer Jr. Senior High School</p>
@@ -808,6 +828,7 @@ body::before {
 
     <?php if (!empty($error)): ?>
       <div class="error-msg"><?php echo htmlspecialchars($error); ?></div>
+      <?php if ($verificationRequired): ?><a class="verification-link" href="verify-email.php">Continue email verification</a><?php endif; ?>
     <?php endif; ?>
 
     <form action="login.php" method="POST" id="loginForm">

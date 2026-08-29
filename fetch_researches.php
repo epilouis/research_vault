@@ -1,6 +1,8 @@
 <?php
-session_start();
-include 'db.php';
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/db.php';
+require_once 'includes/search_utils.php';
 
 // Check if user is logged in
 if (!isset($_SESSION['user_id'])) { 
@@ -14,27 +16,33 @@ if (!isset($_SESSION['user_id'])) {
     exit(); 
 }
 
-// Get filter parameters from AJAX request
-$strand = isset($_GET['strand']) ? $conn->real_escape_string($_GET['strand']) : '';
-$search = isset($_GET['search']) ? $conn->real_escape_string($_GET['search']) : '';
+$isAdminViewer = (($_SESSION['role'] ?? '') === 'admin');
 
-// Build the SQL query
-$sql = "SELECT r.*, u.name AS uploader FROM researches r JOIN users u ON r.user_id = u.id WHERE 1=1";
+// Get filter parameters from AJAX request.
+$strand = trim($_GET['strand'] ?? '');
+$search = trim($_GET['search'] ?? '');
+$searchCorrection = rv_search_correct_query($conn, $search, false);
+$searchForQuery = (string)$searchCorrection['corrected'];
+$term = '%' . $searchForQuery . '%';
 
-// Add strand filter if selected
-if (!empty($strand)) {
-    $sql .= " AND r.strand = '$strand'";
+$base = "SELECT r.*, CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) AS uploader
+         FROM researches r JOIN users u ON r.user_id = u.id";
+
+if ($strand !== '' && $search !== '') {
+    $stmt = $conn->prepare($base . " WHERE r.strand = ? AND (r.title LIKE ? OR CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) LIKE ? OR r.abstract LIKE ?) ORDER BY r.uploaded_at DESC");
+    $stmt->bind_param('ssss', $strand, $term, $term, $term);
+} elseif ($strand !== '') {
+    $stmt = $conn->prepare($base . " WHERE r.strand = ? ORDER BY r.uploaded_at DESC");
+    $stmt->bind_param('s', $strand);
+} elseif ($search !== '') {
+    $stmt = $conn->prepare($base . " WHERE r.title LIKE ? OR CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name) LIKE ? OR r.abstract LIKE ? ORDER BY r.uploaded_at DESC");
+    $stmt->bind_param('sss', $term, $term, $term);
+} else {
+    $stmt = $conn->prepare($base . " ORDER BY r.uploaded_at DESC");
 }
 
-// Add search filter if provided
-if (!empty($search)) {
-    $sql .= " AND (r.title LIKE '%$search%' OR u.name LIKE '%$search%' OR r.abstract LIKE '%$search%')";
-}
-
-$sql .= " ORDER BY r.uploaded_at DESC";
-
-// Execute query
-$result = $conn->query($sql);
+$stmt->execute();
+$result = $stmt->get_result();
 
 // Check for errors
 if (!$result) {
@@ -97,11 +105,13 @@ if ($result && $result->num_rows > 0) {
               <span class="text-base md:text-lg">👁️</span>
               <span class="whitespace-nowrap">View Research</span>
             </a>
-            <a href="<?php echo 'uploads/' . rawurlencode(basename($research['pdf_path'])); ?>" download 
+            <?php if ($isAdminViewer): ?>
+            <a href="download_pdf.php?id=<?php echo (int)$research['id']; ?>" 
                class="action-btn download-btn flex-1 text-center bg-gradient-to-r from-yellow-600 to-yellow-700 hover:from-yellow-500 hover:to-yellow-600 text-white px-3 md:px-4 py-3 md:py-4 rounded-lg md:rounded-xl font-semibold transition-all duration-300 flex items-center justify-center gap-2 md:gap-3 min-h-[44px] md:min-h-[52px] border border-yellow-400/30 hover:border-purple-400/50 hover:scale-105 hover:shadow-xl md:hover:shadow-2xl hover:shadow-yellow-500/30 text-xs md:text-sm">
               <span class="text-base md:text-lg">📥</span>
-              <span class="whitespace-nowrap">Download</span>
+              <span class="whitespace-nowrap">Admin Download</span>
             </a>
+            <?php endif; ?>
           </div>
         </div>
         <?php

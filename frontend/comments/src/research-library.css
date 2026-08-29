@@ -1,0 +1,47 @@
+.rv-react-library { position: relative; }
+.rv-library-loadingbar { height: 3px; overflow: hidden; border-radius: 999px; margin: 0 0 12px; opacity: 0; transition: opacity .18s ease; background: rgba(124,58,237,.08); }
+.rv-library-loadingbar.active { opacity: 1; }
+.rv-library-loadingbar span { display: block; width: 42%; height: 100%; transform: translateX(-120%); background: linear-gradient(90deg,#7c3aed,#fbbf24); }
+.rv-library-loadingbar.active span { animation: rvLibraryLoad 1s ease-in-out infinite; }
+@keyframes rvLibraryLoad { 0% { transform: translateX(-120%); } 100% { transform: translateX(340%); } }
+.rv-live-hint { display: block; margin-top: .35rem; font-size: .75rem; color: var(--text-secondary); }
+.rv-live-status { margin-left: auto; font-size: .82rem; color: var(--text-secondary); }
+.rv-advanced-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; font-weight: 700; color: var(--primary-color); background: transparent; border: 0; text-align: left; cursor: pointer; }
+.rv-library-correction { margin-bottom: 1.5rem; padding: .8rem 1rem; border-radius: .8rem; background: rgba(124,58,237,.09); border: 1px solid rgba(124,58,237,.22); color: var(--text-primary); }
+.rv-library-error { margin-bottom: 1rem; padding: .85rem 1rem; border-radius: .8rem; background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.28); color: #ef4444; }
+.rv-library-results { min-height: 80px; }
+
+/* IMPORTANT: no entrance fade on result cards.
+   Search responses may replace most cards at once, and starting each new card
+   at opacity:0 created the white flash seen while typing. */
+.rv-library-card {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none;
+}
+
+.rv-react-library .page-btn { cursor: pointer; }
+@media (max-width: 640px) { .rv-live-status { width: 100%; margin-left: 0; } }
+
+
+/* v3 hard anti-flash rules */
+.rv-react-library,
+.rv-library-results {
+  background: transparent !important;
+}
+.rv-library-results {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
+.rv-library-results.is-loading {
+  opacity: 1 !important;
+  transform: none !important;
+  pointer-events: auto !important;
+}
+.rv-library-card {
+  animation: none !important;
+  opacity: 1 !important;
+  transition-property: border-color, box-shadow, transform !important;
+}

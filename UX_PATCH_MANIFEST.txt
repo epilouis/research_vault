@@ -1,0 +1,22 @@
+Research Vault UX Modernization v6 — patch manifest
+
+Core interaction updates:
+- ask_research_vault.php
+- student_submit_research.php
+- submission_review.php
+- admin_comment_reports.php
+- admin_feedback.php
+- all_researches.php
+- research.php
+
+Shared UX infrastructure:
+- includes/ux.php
+- includes/header.php
+- assets/js/rv-ux.js
+- assets/css/rv-ux.css
+- assets/js/research-comments-bridge.js
+- assets/submission-workflow.js
+
+Theme pre-paint updates were also applied to normal root PHP pages so the saved dark/light theme is set before the page paints.
+
+No SQL migration required.

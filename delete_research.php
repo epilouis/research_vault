@@ -1,6 +1,8 @@
 <?php
-session_start();
-include 'db.php';
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/db.php';
+require_once 'includes/ai.php';
 
 // Check if user is logged in and is admin
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
@@ -9,11 +11,12 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
 }
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    rv_require_csrf();
     $research_id = intval($_POST['research_id'] ?? 0);
     
     if ($research_id > 0) {
         // Get research details to delete file
-        $get_sql = "SELECT file_path FROM researches WHERE id = ?";
+        $get_sql = "SELECT pdf_path FROM researches WHERE id = ?";
         $get_stmt = $conn->prepare($get_sql);
         $get_stmt->bind_param("i", $research_id);
         $get_stmt->execute();
@@ -28,9 +31,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $delete_stmt->bind_param("i", $research_id);
             
             if ($delete_stmt->execute()) {
+                rv_ai_delete_index($conn, $research_id);
                 // Delete the associated file if it exists
-                if (!empty($research['file_path']) && file_exists($research['file_path'])) {
-                    unlink($research['file_path']);
+                if (!empty($research['pdf_path']) && file_exists($research['pdf_path'])) {
+                    unlink($research['pdf_path']);
                 }
                 $_SESSION['success'] = "Research deleted successfully!";
             } else {

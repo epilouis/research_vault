@@ -1,6 +1,8 @@
 <?php
-include 'includes/db.php';
-session_start();
+require_once 'includes/db.php';
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/email_verification.php';
 
 // Include PHPMailer
 use PHPMailer\PHPMailer\PHPMailer;
@@ -12,9 +14,9 @@ if (file_exists('vendor/autoload.php')) {
     require 'vendor/autoload.php';
 } else {
     // Manual inclusion if not using Composer
-    require 'includes/PHPMailer/src/Exception.php';
-    require 'includes/PHPMailer/src/PHPMailer.php';
-    require 'includes/PHPMailer/src/SMTP.php';
+    require_once 'includes/PHPMailer/src/Exception.php';
+    require_once 'includes/PHPMailer/src/PHPMailer.php';
+    require_once 'includes/PHPMailer/src/SMTP.php';
 }
 
 // Initialize rate limiting
@@ -165,7 +167,7 @@ function isInvalidLRNPattern($lrn) {
     $remaining = substr($lrn, 3);
     if (strlen($remaining) >= 9) {
         // If remaining digits are all the same
-        if (preg_match('/^(\d)\2{8,}$/', $remaining)) {
+      if (preg_match('/^(\d)\1{8,}$/', $remaining)) {
             // Check if first 3 digits look like a year or suspicious
             if ($first_three == '109' || $first_three == '108' || $first_three == '107' ||
                 $first_three == '123' || $first_three == '234' || $first_three == '345') {
@@ -198,18 +200,21 @@ function sendOTPEmail($email, $otp) {
     try {
         // Server settings
         $mail->isSMTP();
-        $mail->Host       = 'smtp.gmail.com'; // Change to your SMTP server
+        $mail->Host       = rv_cfg('smtp', 'host', 'RV_SMTP_HOST', 'smtp.gmail.com');
         $mail->SMTPAuth   = true;
-        $mail->Username   = 'epilouisbadilla@gmail.com'; // Your email
-        $mail->Password   = 'fgww nmih jefm pujt'; // Your app password
+        $mail->Username   = rv_cfg('smtp', 'username', 'RV_SMTP_USER');
+        $mail->Password   = rv_cfg('smtp', 'password', 'RV_SMTP_PASS');
         $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-        $mail->Port       = 587;
+        $mail->Port       = (int)rv_cfg('smtp', 'port', 'RV_SMTP_PORT', 587);
         
         // Alternatively, use mail() as fallback
         // $mail->isMail();
         
         // Recipients
-        $mail->setFrom('noreply@researchvault.com', 'ResearchVault');
+        $mail->setFrom(
+            rv_cfg('smtp', 'from_email', 'RV_SMTP_FROM', $mail->Username),
+            rv_cfg('smtp', 'from_name', 'RV_SMTP_FROM_NAME', 'ResearchVault')
+        );
         $mail->addAddress($email);
         $mail->addReplyTo('support@researchvault.com', 'ResearchVault Support');
         
@@ -223,7 +228,10 @@ function sendOTPEmail($email, $otp) {
         <html>
         <head>
             <title>ResearchVault - Email Verification</title>
-            <style>
+            <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap">
+<style>
                 body { font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px; }
                 .container { max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
                 .header { background: linear-gradient(135deg, #8B5CF6, #FBBF24); color: white; padding: 20px; text-align: center; border-radius: 10px 10px 0 0; }
@@ -315,7 +323,16 @@ function sendOTPFallback($email, $otp) {
     return mail($email, $subject, $message, $headers);
 }
 
-if ($_SERVER["REQUEST_METHOD"] === "POST") {
+if ($_SERVER["REQUEST_METHOD"] === "POST" && !rv_verify_csrf($_POST['csrf_token'] ?? null)) {
+    $error = "⚠️ Your session token expired. Refresh and try again.";
+} elseif ($_SERVER["REQUEST_METHOD"] === "POST") {
+    // Server-side rate limiting survives cookie/session resets.
+    $signupIpLimit = rv_rate_limit_consume($conn, 'signup_ip', rv_client_ip(), 12, 3600);
+    if (!$signupIpLimit['allowed']) {
+        $error = "⚠️ Too many registration attempts. Please try again later.";
+    }
+
+    // Existing session limiter remains as a second layer.
     // Check rate limiting (5 attempts per hour)
     $current_time = time();
     $time_since_first_attempt = $current_time - $_SESSION['first_attempt_time'];
@@ -344,6 +361,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         if (empty($email) || empty($otp_code)) {
             $error = "⚠️ Please enter the OTP code.";
         } else {
+            $signupOtpLimit = rv_rate_limit_consume($conn, 'signup_otp', $email . '|' . rv_client_ip(), 5, 900);
+            if (!$signupOtpLimit['allowed']) {
+                $error = "⚠️ Too many verification attempts. Please try again later.";
+            } else {
             // Verify OTP from database
             $otp_sql = "SELECT * FROM otp_verifications 
                        WHERE email = ? AND otp_code = ? AND is_verified = FALSE 
@@ -398,7 +419,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                             $check_registered_stmt->close();
                             unset($_SESSION['signup_data']);
                         } else {
-                            $hashed_password = password_hash($signup_data['password'], PASSWORD_DEFAULT);
+                            $hashed_password = $signup_data['password_hash'];
                             
                             // Determine role value based on database structure
                             $check_role_sql = "SHOW COLUMNS FROM users WHERE Field = 'role'";
@@ -432,7 +453,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                                 
                                 if ($insert_stmt) {
                                     // Create a variable for verified status
-                                    $verified_status = 1;
+                                     $verified_status = 0;
                                     $terms_agreed_at = date('Y-m-d H:i:s');
                                     
                                     $insert_stmt->bind_param("ssssssssis", 
@@ -493,6 +514,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $error = "⚠️ Invalid or expired OTP code. Please try again.";
             }
             $otp_stmt->close();
+            }
         }
     }
     // Check if this is OTP resend request
@@ -548,12 +570,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $file_name = $_FILES['profile_pic']['name'];
                 $file_tmp = $_FILES['profile_pic']['tmp_name'];
                 $file_size = $_FILES['profile_pic']['size'];
-                $file_ext = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
-                $allowed = ['jpg','jpeg','png','gif'];
+                $safe_ext = rv_safe_image_extension($file_tmp);
                 
-                if (in_array($file_ext, $allowed)) {
+                if ($safe_ext !== null) {
                     if ($file_size <= 2097152) {
-                        $file_name_new = uniqid('pp_', true) . "." . $file_ext;
+                        $file_name_new = uniqid('pp_', true) . "." . $safe_ext;
                         $upload_dir = "uploads/";
                         
                         if (!is_dir($upload_dir)) {
@@ -669,48 +690,39 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     $error = "⚠️ This LRN or email is already registered. Please login instead.";
                     $check_registered_stmt->close();
                 } else {
-                    // Generate OTP
-                    $otp_code = generateOTP();
-                    
-                    // Clear old OTPs for this email
-                    $clear_sql = "UPDATE otp_verifications SET is_verified = TRUE WHERE email = ? AND is_verified = FALSE";
-                    $clear_stmt = $conn->prepare($clear_sql);
-                    $clear_stmt->bind_param("s", $email);
-                    $clear_stmt->execute();
-                    $clear_stmt->close();
-                    
-                    // Insert new OTP
-                    $insert_otp_sql = "INSERT INTO otp_verifications (email, otp_code) VALUES (?, ?)";
-                    $insert_otp_stmt = $conn->prepare($insert_otp_sql);
-                    $insert_otp_stmt->bind_param("ss", $email, $otp_code);
-                    
-                    if ($insert_otp_stmt->execute()) {
-                        // Send OTP email using PHPMailer
-                        if (sendOTPEmail($email, $otp_code)) {
-                            // Store form data in session for after OTP verification
-                            $_SESSION['signup_data'] = [
-                                'first_name' => $first_name,
-                                'middle_name' => $middle_name,
-                                'last_name' => $last_name,
-                                'email' => $email,
-                                'lrn' => $lrn,
-                                'password' => $password,
-                                'profile_pic' => $profile_pic,
-                                'registration_code' => $registration_code,
-                                'code_id' => $code_id
-                            ];
-                            
-                            $otp_sent = true;
-                            $success = "✅ OTP sent to your email! Please check your inbox (and spam folder).";
+                    try {
+                        $conn->begin_transaction();
+                        $insert_sql = "INSERT INTO users (first_name, middle_name, last_name, email, lrn, password_hash, role, profile_pic, verified, terms_agreed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ? )";
+                        $insert_stmt = $conn->prepare($insert_sql);
+                        $password_hash = password_hash($password, PASSWORD_DEFAULT);
+                        $terms_agreed_at = date('Y-m-d H:i:s');
+                        $insert_stmt->bind_param("sssssssss", $first_name, $middle_name, $last_name, $email, $lrn, $password_hash, $role_value, $profile_pic, $terms_agreed_at);
+                        $insert_stmt->execute();
+                        $new_user_id = (int)$insert_stmt->insert_id;
+                        $insert_stmt->close();
+
+                        $update_code_stmt = $conn->prepare("UPDATE registration_codes SET used_count = used_count + 1 WHERE id = ?");
+                        $update_code_stmt->bind_param("i", $code_id);
+                        $update_code_stmt->execute();
+                        $update_code_stmt->close();
+                        $conn->commit();
+
+                        $issued = rv_issue_verification_code($conn, $new_user_id);
+                        if (!sendVerificationCode($email, $issued['code'])) {
+                            $error = "⚠️ Account created, but the verification email could not be sent. Try logging in to request a new code.";
                         } else {
-                            $error = "⚠️ Failed to send OTP email. Please try again or contact support.";
+                            $_SESSION['pending_verification_user_id'] = $new_user_id;
+                            $_SESSION['pending_verification_email'] = $email;
+                            header('Location: verify-email.php');
+                            exit();
                         }
-                    } else {
-                        $error = "⚠️ Failed to generate OTP. Please try again.";
+                    } catch (Throwable $e) {
+                        $conn->rollback();
+                        error_log('Registration verification setup failed: ' . $e->getMessage());
+                        $error = "⚠️ We could not complete registration. Please try again.";
                     }
-                    $insert_otp_stmt->close();
                 }
-                $check_registered_stmt->close();
+               
             }
         }
     }
@@ -741,11 +753,9 @@ function logSuspiciousLRN($lrn, $reason) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ResearchVault – Student Sign Up</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="assets/css/tailwind.css?v=7">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600;700&display=swap');
-
 :root {
     --primary-purple: #8B5CF6;
     --deep-purple: #6D28D9;
@@ -1530,6 +1540,7 @@ body::before {
     <?php if ($otp_sent && isset($_SESSION['signup_data']['email'])): ?>
       <!-- OTP Verification Form -->
       <form action="signup.php" method="POST" id="otpForm">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="email" value="<?php echo htmlspecialchars($_SESSION['signup_data']['email']); ?>">
         
         <div class="back-button" onclick="window.location.href='signup.php'">
@@ -1574,6 +1585,7 @@ body::before {
     <?php else: ?>
       <!-- Original Registration Form -->
       <form action="signup.php" method="POST" enctype="multipart/form-data" id="signupForm">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
         <!-- Registration Code Field -->
         <div class="form-group">
           <i class="input-icon fas fa-key"></i>

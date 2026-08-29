@@ -1,6 +1,7 @@
--<?php
-session_start();
+<?php
 require_once 'includes/db.php';
+require_once 'includes/security.php';
+rv_start_session();
 require_once 'includes/mailer.php';
 
 $error = $success = "";
@@ -11,43 +12,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$email) {
         $error = "Invalid email.";
     } else {
-        $check = $conn->prepare("SELECT id FROM users WHERE email = ?");
-        $check->bind_param("s", $email);
-        $check->execute();
-        $check->store_result();
+        // Keep local testing unblocked; production requests remain protected.
+        $isLocalRecovery = rv_is_local_development_host();
+        $ipLimit = $isLocalRecovery ? ['allowed' => true] : rv_rate_limit_consume($conn, 'password_reset_ip', rv_client_ip(), 10, 900);
+        $emailLimit = $isLocalRecovery ? ['allowed' => true] : rv_rate_limit_consume($conn, 'password_reset_email', $email, 3, 900);
 
-        if ($check->num_rows === 1) {
-
-            // Invalidate old OTPs
-        $invalidate = $conn->prepare("
-    UPDATE password_reset_otps 
-    SET used_at = NOW()
-    WHERE email = ?
-");
-
-$invalidate->bind_param("s", $email);
-$invalidate->execute();
-$invalidate->close();
-
-
-            $otp = random_int(100000, 999999);
-            $otpHash = password_hash($otp, PASSWORD_DEFAULT);
-            $expires = date('Y-m-d H:i:s', strtotime('+10 minutes'));
-
-            $stmt = $conn->prepare("
-                INSERT INTO password_reset_otps (email, otp_hash, expires_at)
-                VALUES (?, ?, ?)
-            ");
-            $stmt->bind_param("sss", $email, $otpHash, $expires);
-            $stmt->execute();
-
-            sendOTP($email, $otp);
-
-            $_SESSION['reset_email'] = $email;
-
-            $success = "If the email exists, an OTP has been sent.";
+        if (!$ipLimit['allowed'] || !$emailLimit['allowed']) {
+            $error = "Too many password-reset requests. Please try again later.";
         } else {
-            $success = "If the email exists, an OTP has been sent.";
+            $check = $conn->prepare("SELECT id FROM users WHERE email = ?");
+            if (!$check) {
+                error_log('Password reset lookup preparation failed: ' . $conn->error);
+                $error = "We couldn't process that request right now. Please try again later.";
+            } else {
+                $check->bind_param("s", $email);
+                $check->execute();
+                $check->store_result();
+
+                if ($check->num_rows === 1) {
+                    $otp = random_int(100000, 999999);
+                    $otpHash = password_hash($otp, PASSWORD_DEFAULT);
+                    $expires = date('Y-m-d H:i:s', strtotime('+10 minutes'));
+
+                    if ($isLocalRecovery) {
+                        // Local development can test recovery without requiring the OTP table.
+                        $_SESSION['local_reset_otp_hash'] = $otpHash;
+                        $_SESSION['local_reset_otp_expires'] = strtotime($expires);
+                    } else {
+                        $invalidate = $conn->prepare("UPDATE password_reset_otps SET used_at = NOW() WHERE email = ?");
+                        if (!$invalidate) {
+                            error_log('Password reset invalidation preparation failed: ' . $conn->error);
+                            $error = "We couldn't start password recovery right now. Please try again later.";
+                        } else {
+                            $invalidate->bind_param("s", $email);
+                            $invalidate->execute();
+                            $invalidate->close();
+                        }
+
+                        if ($error === '') {
+                            $stmt = $conn->prepare("INSERT INTO password_reset_otps (email, otp_hash, expires_at) VALUES (?, ?, ?)");
+                            if (!$stmt) {
+                                error_log('Password reset insert preparation failed: ' . $conn->error);
+                                $error = "We couldn't start password recovery right now. Please try again later.";
+                            } else {
+                                $stmt->bind_param("sss", $email, $otpHash, $expires);
+                                if (!$stmt->execute()) {
+                                    error_log('Password reset OTP insert failed: ' . $stmt->error);
+                                    $error = "We couldn't start password recovery right now. Please try again later.";
+                                }
+                                $stmt->close();
+                            }
+                        }
+                    }
+
+                    if ($error === '' && !sendOTP($email, $otp)) {
+                        $error = "We couldn't send the OTP right now. Please try again later.";
+                    }
+
+                    if ($error === '') {
+                        $_SESSION['reset_email'] = $email;
+                        $success = "If the email exists, an OTP has been sent. Check your inbox and spam folder.";
+                    }
+                } else {
+                    $success = "If the email exists, an OTP has been sent.";
+                }
+                $check->close();
+            }
         }
     }
 }
@@ -55,11 +85,11 @@ $invalidate->close();
 
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Forgot Password - ResearchVault</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body {
@@ -233,8 +263,18 @@ $invalidate->close();
             font-size: 14px;
             margin-top: 10px;
         }
+
+        .otp-sent { animation: otpSentIn .55s ease-out both; }
+        .otp-sent i { animation: otpCheck .7s .2s ease-out both; }
+        .send-otp-icon { transition: transform .25s ease; }
+        #forgotPasswordForm.is-sending .send-otp-icon { animation: otpPlane 1s ease-in-out infinite; }
+        #forgotPasswordForm.is-sending .send-otp-button { opacity: .8; cursor: wait; }
+        @keyframes otpSentIn { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+        @keyframes otpCheck { from { transform: scale(.5) rotate(-20deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
+        @keyframes otpPlane { 0%, 100% { transform: translateX(0) rotate(0); } 50% { transform: translateX(4px) rotate(8deg); } }
+        @media (prefers-reduced-motion: reduce) { .otp-sent, .otp-sent i, #forgotPasswordForm.is-sending .send-otp-icon { animation: none; } }
     </style>
-</head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
 <body>
     <div class="glass-card">
         <div class="logo">
@@ -243,25 +283,17 @@ $invalidate->close();
         </div>
         
         <?php if (!empty($error)): ?>
-            <div class="error-box">
+            <div class="error-box" role="alert">
                 <i class="fas fa-exclamation-circle"></i>
                 <?php echo htmlspecialchars($error); ?>
             </div>
         <?php endif; ?>
         
         <?php if (!empty($success)): ?>
-            <div class="success-box">
+            <div class="success-box otp-sent" role="status">
                 <i class="fas fa-check-circle"></i>
                 <?php echo htmlspecialchars($success); ?>
             </div>
-            
-            <?php if (!empty($otp_display)): ?>
-                <div class="otp-display">
-                    <p>Use this OTP to reset your password:</p>
-                    <div class="otp-code"><?php echo substr($otp_display, strpos($otp_display, '<strong>') + 8, 6); ?></div>
-                    <p class="timer">⏱️ Expires in 10 minutes</p>
-                </div>
-            <?php endif; ?>
             
             <div style="text-align: center; margin-top: 20px;">
                 <a href="verify_otp.php" class="btn">
@@ -270,20 +302,20 @@ $invalidate->close();
             </div>
             
         <?php else: ?>
-            <form method="POST" action="">
+            <form method="POST" action="" id="forgotPasswordForm">
                 <div class="form-group">
                     <label for="email">
                         <i class="fas fa-envelope"></i> Your Email Address
                     </label>
-                    <input type="email" name="email" id="email" required 
-                           placeholder="Enter your registered email" class="form-input">
-                    <p style="color: rgba(255, 255, 255, 0.6); font-size: 14px; margin-top: 5px;">
+                    <input type="email" name="email" id="email" required autocomplete="email" 
+                           placeholder="Enter your registered email" class="form-input" aria-describedby="emailHelp">
+                    <p id="emailHelp" style="color: rgba(255, 255, 255, 0.6); font-size: 14px; margin-top: 5px;">
                         We'll send a 6-digit OTP to your email.
                     </p>
                 </div>
                 
-                <button type="submit" class="btn">
-                    <i class="fas fa-paper-plane"></i> Send OTP
+                <button type="submit" class="btn send-otp-button">
+                    <i class="fas fa-paper-plane send-otp-icon"></i> Send OTP
                 </button>
             </form>
         <?php endif; ?>
@@ -294,5 +326,12 @@ $invalidate->close();
             </a>
         </div>
     </div>
+    <script>
+        const forgotForm = document.getElementById('forgotPasswordForm');
+        if (forgotForm) forgotForm.addEventListener('submit', function () {
+            this.classList.add('is-sending');
+            this.setAttribute('aria-busy', 'true');
+        });
+    </script>
 </body>
 </html>

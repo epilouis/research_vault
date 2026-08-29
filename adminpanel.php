@@ -1,6 +1,7 @@
 <?php
 require_once 'includes/auth-check.php';
 require_once 'includes/functions.php';
+require_once 'includes/ai.php';
 
 if ($role !== 'admin') {
     header('Location: dashboard.php');
@@ -9,9 +10,10 @@ if ($role !== 'admin') {
 
 $pageTitle = 'Admin Panel';
 
-// Handle delete request
-if (isset($_GET['delete']) && $role === 'admin') {
-    $id = intval($_GET['delete']);
+// Handle destructive actions with POST + CSRF (never GET).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_research']) && $role === 'admin') {
+    rv_require_csrf();
+    $id = intval($_POST['research_id'] ?? 0);
     
     $stmt = $conn->prepare("SELECT pdf_path FROM researches WHERE id = ?");
     $stmt->bind_param("i", $id);
@@ -27,6 +29,7 @@ if (isset($_GET['delete']) && $role === 'admin') {
         $delete_stmt->bind_param("i", $id);
         
         if ($delete_stmt->execute()) {
+            rv_ai_delete_index($conn, $id);
             header('Location: adminpanel.php?success=deleted');
             exit();
         }
@@ -57,12 +60,12 @@ $currentPage = 'adminpanel.php';
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
-<head>
+<head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="light dark">
     <title>ResearchVault — <?php echo $pageTitle; ?></title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="assets/css/tailwind.css?v=7">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
     /* DARK MODE CSS VARIABLES */
@@ -119,7 +122,6 @@ $currentPage = 'adminpanel.php';
 
     * {
         box-sizing: border-box;
-        transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
     }
 
     html, body {
@@ -544,7 +546,7 @@ $currentPage = 'adminpanel.php';
         color: var(--text-primary) !important;
     }
     </style>
-</head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
 <body>
 <button id="themeToggle" class="theme-toggle" aria-label="Toggle theme">
     🌓
@@ -552,65 +554,7 @@ $currentPage = 'adminpanel.php';
 
 <div class="app-container">
     <!-- Sidebar -->
-    <aside id="sidebar" class="left-panel">
-        <button id="sidebar-close" class="sidebar-close" aria-label="Close menu">×</button>
-        
-        <div class="flex items-center gap-3 mb-8">
-            <div class="relative">
-                <img src="logo.png" alt="ResearchVault Logo" class="h-10 w-10 rounded-lg border-2 border-white/20">
-            </div>
-             <div class="relative">
-            <img src="logo 3.jpg" alt="ResearchVault Logo" class="h-10 w-10 rounded-lg border-2 border-white/20">
-        </div>
-            <h1 class="text-xl font-bold text-white">
-                ResearchVault
-            </h1>
-        </div>
-        
-        <nav class="flex-1 space-y-2">
-            <a href="dashboard.php" class="load-btn <?php echo $currentPage === 'dashboard.php' ? 'active' : ''; ?>">
-                🏠 Dashboard
-            </a>
-            
-            <?php if($role==='admin'): ?>
-                <a href="upload_research.php" class="load-btn <?php echo $currentPage === 'upload_research.php' ? 'active' : ''; ?>">
-                    ⬆️ Upload Research
-                </a>
-                
-                <a href="adminpanel.php" class="load-btn <?php echo $currentPage === 'adminpanel.php' ? 'active' : ''; ?>">
-                    🛡️ Admin Panel
-                </a>
-                
-                <a href="create_admin.php" class="load-btn <?php echo $currentPage === 'create_admin.php' ? 'active' : ''; ?>">
-                    👑 Create Admin
-                </a>
-            <?php endif; ?>
-            
-            <a href="all_researches.php" class="load-btn <?php echo $currentPage === 'all_researches.php' ? 'active' : ''; ?>">
-                📚 All Researches
-            </a>
-            
-            <a href="edit_profile.php" class="load-btn <?php echo $currentPage === 'edit_profile.php' ? 'active' : ''; ?>">
-                ✨ Edit Profile
-            </a>
-            
-            <a href="about.php" class="load-btn <?php echo $currentPage === 'about.php' ? 'active' : ''; ?>">
-                ℹ️ About
-            </a>
-            
-            <a href="logout.php" class="load-btn" style="background: linear-gradient(135deg, #EF4444, #DC2626);">
-                🚪 Logout
-            </a>
-        </nav>
-        
-        <footer class="text-sm text-white/90 text-center mt-8 pt-4 border-t border-white/20">
-            © <?php echo date("Y"); ?> Luis Y. Ferrer Jr. Senior High School
-            <div class="text-xs mt-2 opacity-80">Empowering Research Excellence</div>
-        </footer>
-    </aside>
-
-    <!-- Mobile Overlay -->
-    <div id="overlay" class="sidebar-overlay"></div>
+    <?php include 'includes/sidebar.php'; ?>
 
     <!-- Right Panel -->
     <main class="right-panel" id="main-content">
@@ -706,10 +650,14 @@ $currentPage = 'adminpanel.php';
                                                 📥 Download
                                             </a>
                                             <?php endif; ?>
-                                            <button onclick="if(confirm('Are you sure you want to delete this research?')) window.location.href='adminpanel.php?delete=<?php echo $row['id']; ?>'" 
-                                                    class="px-3 py-1 bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200 border border-red-300 dark:border-red-700 rounded-lg font-medium text-sm cursor-pointer">
-                                                🗑️ Delete
-                                            </button>
+                                            <form method="POST" action="adminpanel.php" class="inline" onsubmit="return confirm('Are you sure you want to delete this research?')">
+                                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(rv_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                <input type="hidden" name="research_id" value="<?php echo (int)$row['id']; ?>">
+                                                <button type="submit" name="delete_research" value="1"
+                                                        class="px-3 py-1 bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200 border border-red-300 dark:border-red-700 rounded-lg font-medium text-sm cursor-pointer">
+                                                    🗑️ Delete
+                                                </button>
+                                            </form>
                                         </div>
                                     </td>
                                 </tr>

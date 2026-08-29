@@ -61,7 +61,7 @@
                 <thead><tr><th>Title</th><th>Actions</th></tr></thead>
                 <tbody>
                     <?php 
-                    $admin_res = $conn->query("SELECT * FROM researches ORDER BY uploaded_at DESC");
+                    $admin_res = $conn->query("SELECT id, title FROM researches ORDER BY uploaded_at DESC");
                     while($row = $admin_res->fetch_assoc()): 
                     ?>
                     <tr>

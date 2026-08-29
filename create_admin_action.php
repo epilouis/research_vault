@@ -1,6 +1,7 @@
 <?php
-session_start();
-include 'db.php';
+require_once 'includes/security.php';
+rv_start_session();
+require_once 'includes/db.php';
 
 // Check if user is admin
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
@@ -8,6 +9,7 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    rv_require_csrf();
 
     $name  = trim($_POST['name']);
     $email = trim($_POST['email']);

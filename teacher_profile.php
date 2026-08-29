@@ -1,4 +1,5 @@
 <?php
+require_once 'includes/search_utils.php';
 require_once 'includes/auth-check.php';
 require_once 'includes/functions.php';
 
@@ -11,8 +12,12 @@ if (!isset($_GET['id']) || empty($_GET['id'])) {
 $teacher_id = (int)$_GET['id'];
 
 // Get current user info from session
-$user_id = $_SESSION['user_id'];
-$user = $conn->query("SELECT * FROM users WHERE id = $user_id")->fetch_assoc();
+$user_id = (int)$_SESSION['user_id'];
+$userStmt = $conn->prepare("SELECT role, first_name, middle_name, last_name, profile_pic FROM users WHERE id = ? LIMIT 1");
+$userStmt->bind_param('i', $user_id);
+$userStmt->execute();
+$user = $userStmt->get_result()->fetch_assoc();
+$userStmt->close();
 $profilePic = !empty($user['profile_pic']) && file_exists('uploads/' . $user['profile_pic']) 
     ? 'uploads/' . $user['profile_pic'] 
     : 'uploads/default.png';
@@ -26,7 +31,11 @@ $name = trim("$first_name " . (!empty($middle_name) ? "$middle_name " : "") . $l
 $role = $user['role'];
 
 // Get teacher info
-$teacher = $conn->query("SELECT * FROM users WHERE id = $teacher_id")->fetch_assoc();
+$teacherStmt = $conn->prepare("SELECT id, role, email, lrn, strand, first_name, middle_name, last_name, profile_pic FROM users WHERE id = ? LIMIT 1");
+$teacherStmt->bind_param('i', $teacher_id);
+$teacherStmt->execute();
+$teacher = $teacherStmt->get_result()->fetch_assoc();
+$teacherStmt->close();
 if (!$teacher) {
     die("Teacher not found.");
 }
@@ -42,10 +51,16 @@ $teacherProfilePic = !empty($teacher['profile_pic']) && file_exists('uploads/' .
     : 'uploads/default.png';
 
 // Get teacher's upload count
-$uploadCount = $conn->query("SELECT COUNT(*) as total FROM researches WHERE user_id = $teacher_id")->fetch_assoc()['total'];
+$countStmt = $conn->prepare("SELECT COUNT(*) AS total FROM researches WHERE user_id = ?");
+$countStmt->bind_param('i', $teacher_id);
+$countStmt->execute();
+$uploadCount = (int)($countStmt->get_result()->fetch_assoc()['total'] ?? 0);
+$countStmt->close();
 
 // Filter parameters
 $search = isset($_GET['search']) ? trim($_GET['search']) : '';
+$searchCorrection = rv_search_correct_query($conn, $search, false);
+$searchForQuery = (string)$searchCorrection['corrected'];
 $strand = isset($_GET['strand']) ? trim($_GET['strand']) : '';
 $currentPage = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
 $perPage = 9;
@@ -57,7 +72,7 @@ $paramTypes = 'i';
 
 // Search filter
 if (!empty($search)) {
-    $searchTerm = "%" . $search . "%";
+    $searchTerm = "%" . $searchForQuery . "%";
     $whereConditions[] = "(r.title LIKE ? OR r.authors LIKE ? OR r.abstract LIKE ?)";
     $queryParams = array_merge($queryParams, [$searchTerm, $searchTerm, $searchTerm]);
     $paramTypes .= 'sss';
@@ -123,7 +138,7 @@ $strandsQuery = $conn->query("
 
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
-<head>
+<head><script>/*rv-theme-prepaint*/try{document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'light')}catch(e){}</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Teacher Profile - <?php echo htmlspecialchars($teacher_name); ?></title>
@@ -171,7 +186,7 @@ $strandsQuery = $conn->query("
         }
         
         * {
-            transition: var(--transition);
+    box-sizing: border-box;
         }
         
         body {
@@ -738,8 +753,16 @@ $strandsQuery = $conn->query("
         *:focus:not(.focus-visible) {
             outline: none;
         }
+
+        .teacher-avatar-image {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            background: var(--hover-color);
+        }
     </style>
-</head>
+<link rel="stylesheet" href="assets/css/rv-ux.css?v=1"><script src="assets/js/rv-ux.js?v=1" defer></script></head>
 <body>
     <div class="teacher-profile-container">
         <!-- Header Navigation -->
@@ -858,7 +881,7 @@ $strandsQuery = $conn->query("
         <?php if ($all_researches && $all_researches->num_rows > 0): ?>
             <div class="research-grid">
                 <?php while($r = $all_researches->fetch_assoc()): 
-                    $pdfPath = 'uploads/' . basename($r['pdf_path']);
+                    $pdfPath = $r['pdf_path'];
                     $abstract = htmlspecialchars($r['abstract']);
                     $shortAbstract = strlen($abstract) > 150 ? substr($abstract, 0, 150) . '...' : $abstract;
                 ?>
@@ -898,11 +921,10 @@ $strandsQuery = $conn->query("
  class="action-btn btn-view">
     👁️ View
 </a>
-                        <?php if (!empty($r['pdf_path']) && file_exists($pdfPath)): ?>
-                        <a href="<?php echo htmlspecialchars($pdfPath); ?>" 
-                           download 
+                        <?php if (($role ?? '') === 'admin' && !empty($r['pdf_path']) && file_exists($pdfPath)): ?>
+                        <a href="download_pdf.php?id=<?php echo (int)$r['id']; ?>" 
                            class="action-btn btn-download">
-                            📥 Download
+                            📥 Admin Download
                         </a>
                         <?php endif; ?>
                     </div>
